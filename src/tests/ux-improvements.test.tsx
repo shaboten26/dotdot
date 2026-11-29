@@ -1564,17 +1564,17 @@ describe('UX Improvements (Sections 4-1, 4-2, 4-3, 4-4, 4-7)', () => {
     // Source buffer MUST remain 100% untouched!
     expect(Array.from(srcRgba.slice(0, 8))).toEqual([255, 0, 0, 255, 0, 255, 0, 255])
 
-    // Smooth Color Wheel (220x220) hit classification & coordinate mapping
-    expect(PIXEL_WHEEL_GRID_SIZE).toBe(220)
-    // Rightmost point on hue ring (`x ~ 203/220`, `y = 110/220`) -> `'ring'` at Hue 0°
-    expect(classifyWheelPoint(203 / 220, 110 / 220)).toBe('ring')
-    expect(wheelPointToHue(203 / 220, 110 / 220)).toBe(0)
-    // Bottom point on hue ring (`x = 110/220`, `y = 203/220`) -> Hue 90°
-    expect(wheelPointToHue(110 / 220, 203 / 220)).toBe(90)
-    // Inner SV square corners (`54..166` in 220x220 space)
-    expect(classifyWheelPoint(54 / 220, 166 / 220)).toBe('sv')
-    expect(wheelPointToSv(54 / 220, 166 / 220)).toEqual({ s: 0, v: 0 })
-    expect(wheelPointToSv(166 / 220, 54 / 220)).toEqual({ s: 100, v: 100 })
+    // Smooth Color Wheel (280x280 enlarged layout) hit classification & coordinate mapping
+    expect(PIXEL_WHEEL_GRID_SIZE).toBe(280)
+    // Rightmost point on hue ring (`x ~ 259/280`, `y = 140/280`) -> `'ring'` at Hue 0°
+    expect(classifyWheelPoint(259 / 280, 140 / 280)).toBe('ring')
+    expect(wheelPointToHue(259 / 280, 140 / 280)).toBe(0)
+    // Bottom point on hue ring (`x = 140/280`, `y = 259/280`) -> Hue 90°
+    expect(wheelPointToHue(140 / 280, 259 / 280)).toBe(90)
+    // Inner SV square corners (`70..210` in 280x280 space)
+    expect(classifyWheelPoint(70 / 280, 210 / 280)).toBe('sv')
+    expect(wheelPointToSv(70 / 280, 210 / 280)).toEqual({ s: 0, v: 0 })
+    expect(wheelPointToSv(210 / 280, 70 / 280)).toEqual({ s: 100, v: 100 })
 
     // 2. Render PaletteSheet with artwork context: verify top live artwork preview + PixelColorWheel + HSV/RGB/HEX tabs
     const pal = normalizeProjectPalette({
@@ -1666,32 +1666,32 @@ describe('UX Improvements (Sections 4-1, 4-2, 4-3, 4-4, 4-7)', () => {
       y: 0,
       left: 0,
       top: 0,
-      width: 208,
-      height: 208,
-      right: 208,
-      bottom: 208,
+      width: 280,
+      height: 280,
+      right: 280,
+      bottom: 280,
       toJSON: () => ({}),
     } as DOMRect)
 
-    // Drag on bottom of outer Hue ring (`(104, 190)` -> Hue ~90° chartreuse green)
+    // Drag on bottom of outer Hue ring (`(140, 259)` -> Hue ~90° chartreuse green)
     fireEvent.mouseDown(wheelCanvas, {
       button: 0,
-      clientX: 104,
-      clientY: 190,
+      clientX: 140,
+      clientY: 259,
     })
     fireEvent.pointerDown(wheelCanvas, {
       pointerId: 31,
       pointerType: 'mouse',
       button: 0,
-      clientX: 104,
-      clientY: 190,
+      clientX: 140,
+      clientY: 259,
     })
     fireEvent.pointerUp(wheelCanvas, {
       pointerId: 31,
       pointerType: 'mouse',
       button: 0,
-      clientX: 104,
-      clientY: 190,
+      clientX: 140,
+      clientY: 259,
     })
     // Also verify quick-hue pixel swatch button (`120°` pure green)
     if (latestPalette.colors[0] === '#FF0000') {
