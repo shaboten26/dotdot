@@ -22,5 +22,6 @@
       "tag": "v1",
       "new_sqlite_classes": ["RtcSignalingRoom"]
     }
-  ]
+  ],
+  "previews": {},
 }
