@@ -1,7 +1,17 @@
-import { ViewTransition, useEffect, useState } from 'react'
+import { ViewTransition, useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { AnimatePresence, motion } from 'motion/react'
-import type { ToolId } from '../types'
+import type {
+  PcPanelMode,
+  PcPreviewScale,
+  PcWorkspaceLayout,
+  ToolId,
+} from '../types'
+import { normalizePcWorkspaceLayout } from '../db/database'
+import {
+  matchShortcutAction,
+  normalizeKeyboardShortcuts,
+} from '../utils/keyboardShortcuts'
 import { useApp } from '../state/AppContext'
 import { useI18n } from '../i18n/I18nContext'
 import { useEditorController } from '../state/useEditorController'
@@ -21,6 +31,11 @@ import { TimelinePanel } from '../components/editor/TimelinePanel'
 import { ExportSpriteSheetModal } from '../components/editor/ExportSpriteSheetModal'
 import { GlobalEditorSettingsModal } from '../components/editor/GlobalEditorSettingsModal'
 import { CanvasResizeModal } from '../components/editor/EditorModals'
+import { KeyboardShortcutsModal } from '../components/editor/KeyboardShortcutsModal'
+import {
+  PcDockablePanel,
+  PcLivePreviewContent,
+} from '../components/editor/PcWorkspacePanels'
 import {
   UnifiedExportModal,
   type UnifiedExportMode,
@@ -68,12 +83,18 @@ export function EditorPage() {
   const [exportSpriteOpen, setExportSpriteOpen] = useState(false)
   const [exportAseOpen, setExportAseOpen] = useState(false)
   const [globalSettingsOpen, setGlobalSettingsOpen] = useState(false)
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false)
   const [previewFlipX, setPreviewFlipX] = useState(false)
   const [previewFlipY, setPreviewFlipY] = useState(false)
   const [workspaceTab, setWorkspaceTab] = useState<'tools' | 'frames'>('tools')
   const [inputModality, setInputModality] = useState<InputModality>(() =>
     detectInitialInputModality()
   )
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false
+    return window.innerWidth >= 900
+  })
+  const workspaceMainRef = useRef<HTMLElement | null>(null)
   const [loadWarningDismissed, setLoadWarningDismissed] = useState(false)
   const [fitTrigger, setFitTrigger] = useState(0)
   const [editingTitle, setEditingTitle] = useState(false)
@@ -83,6 +104,69 @@ export function EditorPage() {
     setPreviewFlipX(false)
     setPreviewFlipY(false)
   }, [targetProjectId])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const checkViewport = () => {
+      setIsDesktopViewport(window.innerWidth >= 900)
+    }
+    checkViewport()
+    window.addEventListener('resize', checkViewport)
+    return () => window.removeEventListener('resize', checkViewport)
+  }, [])
+
+  const pcWorkspace: PcWorkspaceLayout = normalizePcWorkspaceLayout(
+    settings.pcWorkspace
+  )
+  const keyboardShortcuts = normalizeKeyboardShortcuts(
+    settings.keyboardShortcuts
+  )
+
+  const updatePcLayersPanel = useCallback(
+    (patch: Partial<PcWorkspaceLayout['layersPanel']>) => {
+      const current = normalizePcWorkspaceLayout(settings.pcWorkspace)
+      void updateSettings({
+        pcWorkspace: {
+          ...current,
+          layersPanel: {
+            ...current.layersPanel,
+            ...patch,
+          },
+        },
+      })
+    },
+    [settings.pcWorkspace, updateSettings]
+  )
+
+  const updatePcPreviewPanel = useCallback(
+    (patch: Partial<PcWorkspaceLayout['previewPanel']>) => {
+      const current = normalizePcWorkspaceLayout(settings.pcWorkspace)
+      void updateSettings({
+        pcWorkspace: {
+          ...current,
+          previewPanel: {
+            ...current.previewPanel,
+            ...patch,
+          },
+        },
+      })
+    },
+    [settings.pcWorkspace, updateSettings]
+  )
+
+  const togglePcLayersPanel = useCallback(() => {
+    const current = normalizePcWorkspaceLayout(settings.pcWorkspace)
+    const nextMode: PcPanelMode =
+      current.layersPanel.mode === 'hidden' ? 'dock-right' : 'hidden'
+    updatePcLayersPanel({ mode: nextMode })
+  }, [settings.pcWorkspace, updatePcLayersPanel])
+
+  const togglePcPreviewPanel = useCallback(() => {
+    const current = normalizePcWorkspaceLayout(settings.pcWorkspace)
+    const nextMode: PcPanelMode =
+      current.previewPanel.mode === 'hidden' ? 'floating' : 'hidden'
+    updatePcPreviewPanel({ mode: nextMode })
+  }, [settings.pcWorkspace, updatePcPreviewPanel])
 
   const editor = useEditorController({
     projectId: targetProjectId,
@@ -122,6 +206,14 @@ export function EditorPage() {
     },
   })
 
+  const activeWorkspaceTab: 'tools' | 'frames' = workspaceTab
+  const isInlineLayersTabActive =
+    activeWorkspaceTab === 'frames' && editor.timeline.frames.length <= 1
+  const isPcLayersPanelVisible =
+    isDesktopViewport &&
+    pcWorkspace.layersPanel.mode !== 'hidden' &&
+    !isInlineLayersTabActive
+
   useEffect(() => {
     if (routeProjectId && settings.activeProjectId !== routeProjectId) {
       void updateSettings({ activeProjectId: routeProjectId })
@@ -144,26 +236,33 @@ export function EditorPage() {
     }
   }
 
-  // PC Keyboard Shortcuts
+  // PC Customizable Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return
+      }
+      // Pause global editor shortcuts while any modal dialog is open
+      if (
+        paletteOpen ||
+        layersOpen ||
+        resizeOpen ||
+        exportOpen ||
+        exportSpriteOpen ||
+        exportAseOpen ||
+        globalSettingsOpen ||
+        shortcutsModalOpen
+      ) {
+        return
+      }
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault()
-        if (e.shiftKey) {
-          editor.redo()
-        } else {
-          editor.undo()
-        }
-        return
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
-        e.preventDefault()
-        editor.redo()
-        return
-      }
       if (e.key === 'Enter') {
         if (editor.moveSession) {
           e.preventDefault()
@@ -182,40 +281,106 @@ export function EditorPage() {
         editor.cancelMultiStep()
         return
       }
-      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
-        const k = e.key.toLowerCase()
-        if (k === 'b') handleTapTool('pen')
-        else if (k === 'e') handleTapTool('eraser')
-        else if (k === 'g') handleTapTool('fill')
-        else if (k === 'l') handleTapTool('line')
-        else if (k === 'u') handleTapTool('shape')
-        else if (k === 'm') handleTapTool('select')
-        else if (k === 'i') handleTapTool('eyedropper')
-        else if (e.key === ',' || e.key === '<') {
-          e.preventDefault()
+
+      const action = matchShortcutAction(e, keyboardShortcuts)
+      if (!action) return
+
+      e.preventDefault()
+      switch (action) {
+        case 'toolPen':
+          handleTapTool('pen')
+          break
+        case 'toolEraser':
+          handleTapTool('eraser')
+          break
+        case 'toolFill':
+          handleTapTool('fill')
+          break
+        case 'toolLine':
+          handleTapTool('line')
+          break
+        case 'toolShape':
+          handleTapTool('shape')
+          break
+        case 'toolSelect':
+          handleTapTool('select')
+          break
+        case 'toolEyedropper':
+          handleTapTool('eyedropper')
+          break
+        case 'undo':
+          editor.undo()
+          break
+        case 'redo':
+          editor.redo()
+          break
+        case 'fitScreen':
+          setFitTrigger((c) => c + 1)
+          break
+        case 'toggleGrid':
+          void updateSettings({ showGrid: !settings.showGrid })
+          break
+        case 'toggleGrayscale':
+          void updateSettings({
+            grayscalePreview: !settings.grayscalePreview,
+          })
+          break
+        case 'flipPreviewH':
+          setPreviewFlipX((v) => !v)
+          break
+        case 'flipPreviewV':
+          setPreviewFlipY((v) => !v)
+          break
+        case 'toggleLayersPanel':
+          if (isDesktopViewport) {
+            togglePcLayersPanel()
+          } else {
+            setLayersOpen((v) => !v)
+          }
+          break
+        case 'togglePreviewPanel':
+          if (isDesktopViewport) {
+            togglePcPreviewPanel()
+          }
+          break
+        case 'openPalette':
+          setOptionsOpen(false)
+          setPaletteOpen((v) => !v)
+          break
+        case 'prevFrame':
           editor.stepFrame(-1)
-        } else if (e.key === '.' || e.key === '>') {
-          e.preventDefault()
+          break
+        case 'nextFrame':
           editor.stepFrame(1)
-        } else if (k === 'o') {
-          editor.updateOnionSkin({ enabled: !editor.onionSkin.enabled })
-        }
-      } else if (e.altKey && !e.metaKey && !e.ctrlKey) {
-        if (e.key.toLowerCase() === 'p') {
-          e.preventDefault()
+          break
+        case 'playPause':
           editor.togglePlay()
-        } else if (e.key === 'ArrowLeft') {
-          e.preventDefault()
-          editor.stepFrame(-1)
-        } else if (e.key === 'ArrowRight') {
-          e.preventDefault()
-          editor.stepFrame(1)
-        }
+          break
+        case 'toggleOnionSkin':
+          editor.updateOnionSkin({ enabled: !editor.onionSkin.enabled })
+          break
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [editor])
+  }, [
+    editor,
+    exportAseOpen,
+    exportOpen,
+    exportSpriteOpen,
+    globalSettingsOpen,
+    isDesktopViewport,
+    keyboardShortcuts,
+    layersOpen,
+    paletteOpen,
+    resizeOpen,
+    settings.grayscalePreview,
+    settings.showGrid,
+    shortcutsModalOpen,
+    togglePcLayersPanel,
+    togglePcPreviewPanel,
+    updateSettings,
+  ])
 
   const summaryProject = targetProjectId
     ? projects.find((p) => p.id === targetProjectId) ?? null
@@ -340,6 +505,64 @@ export function EditorPage() {
               </button>
             )}
           </div>
+
+          {/* PC Quick Workspace Toggles (Layers / Live Preview / Shortcuts — visible on desktop >=900px) */}
+          {isDesktopViewport && (
+            <div
+              className="flex items-center gap-1 shrink-0"
+              data-testid="pc-header-workspace-bar"
+            >
+              <button
+                type="button"
+                onClick={togglePcPreviewPanel}
+                aria-pressed={pcWorkspace.previewPanel.mode !== 'hidden'}
+                title={`${t('pcPreviewBtnLabel')} (${keyboardShortcuts.togglePreviewPanel || '—'})`}
+                className={`min-h-[38px] px-2.5 flex items-center gap-1.5 text-xs font-bold ${
+                  pcWorkspace.previewPanel.mode !== 'hidden'
+                    ? 'pixel-btn pixel-btn-teal'
+                    : 'pixel-btn'
+                }`}
+                data-testid="pc-toggle-preview-btn"
+              >
+                <PixelIcon name="eye" size={14} />
+                <span className="hidden lg:inline">{t('pcPreviewBtnLabel')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={togglePcLayersPanel}
+                aria-pressed={pcWorkspace.layersPanel.mode !== 'hidden'}
+                title={`${t('pcLayersBtnLabel')} (${keyboardShortcuts.toggleLayersPanel || '—'})`}
+                className={`min-h-[38px] px-2.5 flex items-center gap-1.5 text-xs font-bold ${
+                  pcWorkspace.layersPanel.mode !== 'hidden'
+                    ? 'pixel-btn pixel-btn-active'
+                    : 'pixel-btn'
+                }`}
+                data-testid="pc-toggle-layers-btn"
+              >
+                <PixelIcon name="layers" size={14} />
+                <span className="hidden lg:inline">
+                  {t('pcLayersBtnLabel')} ({editor.layers.length})
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setHeaderMenuOpen(false)
+                  setShortcutsModalOpen(true)
+                }}
+                title={t('sectionKeyboardShortcuts')}
+                className="pixel-btn min-h-[38px] px-2.5 flex items-center gap-1.5 text-xs font-bold"
+                data-testid="pc-open-shortcuts-btn"
+              >
+                <PixelIcon name="edit" size={14} />
+                <span className="hidden xl:inline">
+                  {t('pcShortcutsBtnLabel')}
+                </span>
+              </button>
+            </div>
+          )}
 
           {/* Compact Auxiliary Menu Button */}
           <button
@@ -506,6 +729,19 @@ export function EditorPage() {
                     type="button"
                     onClick={() => {
                       setHeaderMenuOpen(false)
+                      setShortcutsModalOpen(true)
+                    }}
+                    className="w-full min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left"
+                    data-testid="menu-open-shortcuts-btn"
+                  >
+                    <PixelIcon name="edit" size={16} />
+                    <span>{t('sectionKeyboardShortcuts')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false)
                       vtNavigate('/settings')
                     }}
                     className="w-full min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left"
@@ -543,67 +779,450 @@ export function EditorPage() {
             </div>
           )}
 
-        {/* 1. Large Expansive Always-Visible Canvas */}
+        {/* 1. Large Expansive Always-Visible Canvas + Dockable / Floating PC Workspace Panels */}
         <main
-          className="flex-1 min-h-0 relative"
+          ref={workspaceMainRef}
+          className="flex-1 min-h-0 relative flex overflow-hidden"
           onPointerDown={() => {
             if (headerMenuOpen) setHeaderMenuOpen(false)
           }}
+          data-testid="editor-workspace-main"
         >
-          <InteractiveViewport
-            projectId={editor.project.id}
-            width={editor.project.width}
-            height={editor.project.height}
-            compositedBuffer={editor.compositedBuffer}
-            onionPrevBuffer={editor.onionPrevBuffer}
-            onionNextBuffer={editor.onionNextBuffer}
-            onionOpacity={editor.onionSkin.opacity}
-            isPlaying={editor.isPlaying}
-            tool={editor.tool}
-            toolSettings={editor.toolSettings}
-            cursor={editor.cursor}
-            stepPhase={editor.stepPhase}
-            floatingShape={editor.floatingShape}
-            moveSession={editor.moveSession}
-            symmetryMode={editor.symmetryMode}
-            showSymmetryGuide={settings.showSymmetryGuide}
-            tilePreviewGrid={editor.tilePreviewGrid}
-            seamlessWrapMode={editor.seamlessWrapMode}
-            hasSelection={editor.hasSelection}
-            selectionMask={editor.selectionMask}
-            worldSelection={editor.worldSelection}
-            showGrid={settings.showGrid}
-            checkerboardDark={settings.checkerboardDark}
-            activeHexColor={editor.activeHexColor}
-            isTransparentColor={editor.isTransparentColorSelected}
-            eyedropperDoubleTap={settings.eyedropperDoubleTap}
-            cursorSpeed={settings.cursorSpeed}
-            cursorSize={settings.cursorSize}
-            previewFlipX={previewFlipX}
-            previewFlipY={previewFlipY}
-            grayscalePreview={Boolean(settings.grayscalePreview)}
-            onResetPreviewFlip={() => {
-              setPreviewFlipX(false)
-              setPreviewFlipY(false)
-            }}
-            onResetGrayscalePreview={() => {
-              void updateSettings({ grayscalePreview: false })
-            }}
-            fitTrigger={fitTrigger}
-            onModalityChange={setInputModality}
-            onMoveCursor={editor.moveCursorTo}
-            onBeginDrawAt={(pt, allowOutOfBounds) => {
-              if (optionsOpen) setOptionsOpen(false)
-              editor.beginDrawAction(pt, allowOutOfBounds)
-            }}
-            onEndDraw={editor.endDrawAction}
-            onAbortStroke={editor.abortStrokePreview}
-            onDoubleTapEyedropper={() => {
-              editor.pickColorAtCurrentCursor()
-            }}
-            onMoveFloatingShape={editor.moveFloatingShape}
-            onUpdateMoveOffset={editor.updateActiveMoveOffset}
-          />
+          {/* Left Docked PC Panels (if any) */}
+          {isDesktopViewport &&
+            pcWorkspace.previewPanel.mode === 'dock-left' && (
+              <PcDockablePanel
+                panelId="preview"
+                title={t('pcPreviewPanelTitle')}
+                icon="eye"
+                mode={pcWorkspace.previewPanel.mode}
+                floatX={pcWorkspace.previewPanel.floatX}
+                floatY={pcWorkspace.previewPanel.floatY}
+                width={pcWorkspace.previewPanel.width}
+                minWidth={180}
+                maxWidth={380}
+                containerRef={workspaceMainRef}
+                onChangeMode={(mode) => updatePcPreviewPanel({ mode })}
+                onChangeFloatPos={(floatX, floatY) =>
+                  updatePcPreviewPanel({ floatX, floatY })
+                }
+                onChangeWidth={(width) => updatePcPreviewPanel({ width })}
+                testId="pc-preview-panel"
+              >
+                <PcLivePreviewContent
+                  canvasWidth={editor.project.width}
+                  canvasHeight={editor.project.height}
+                  compositedBuffer={editor.compositedBuffer}
+                  checkerDark={settings.checkerboardDark}
+                  previewFlipX={previewFlipX}
+                  previewFlipY={previewFlipY}
+                  grayscalePreview={Boolean(settings.grayscalePreview)}
+                  scale={pcWorkspace.previewPanel.scale}
+                  onChangeScale={(scale: PcPreviewScale) =>
+                    updatePcPreviewPanel({ scale })
+                  }
+                  isPlaying={editor.isPlaying}
+                  frameCount={editor.timeline.frames.length}
+                  activeFrameNumber={Math.max(
+                    1,
+                    editor.timeline.frames.findIndex(
+                      (f) => f.id === editor.timeline.activeFrameId
+                    ) + 1
+                  )}
+                  onTogglePlay={editor.togglePlay}
+                />
+              </PcDockablePanel>
+            )}
+
+          {isPcLayersPanelVisible &&
+            pcWorkspace.layersPanel.mode === 'dock-left' && (
+              <PcDockablePanel
+                panelId="layers"
+                title={`${t('layersTitle')} (${editor.layers.length})`}
+                icon="layers"
+                mode={pcWorkspace.layersPanel.mode}
+                floatX={pcWorkspace.layersPanel.floatX}
+                floatY={pcWorkspace.layersPanel.floatY}
+                width={pcWorkspace.layersPanel.width}
+                minWidth={220}
+                maxWidth={420}
+                containerRef={workspaceMainRef}
+                onChangeMode={(mode) => updatePcLayersPanel({ mode })}
+                onChangeFloatPos={(floatX, floatY) =>
+                  updatePcLayersPanel({ floatX, floatY })
+                }
+                onChangeWidth={(width) => updatePcLayersPanel({ width })}
+                testId="pc-layers-panel"
+              >
+                <LayerPanelContent
+                  sidebarFullHeight
+                  reorderScopeId="pc-left-layers"
+                  palette={editor.palette}
+                  canvasWidth={editor.project.width}
+                  canvasHeight={editor.project.height}
+                  checkerDark={settings.checkerboardDark}
+                  layers={editor.layers}
+                  activeLayerId={editor.activeLayerId}
+                  selectedLayerIds={editor.selectedLayerIds}
+                  onSelectLayer={editor.setActiveLayerId}
+                  onToggleLayerSelected={editor.toggleLayerSelected}
+                  onClearLayerSelection={editor.clearLayerSelection}
+                  onStartMultiLayerMoveOnCanvas={editor.startMultiLayerMove}
+                  onDuplicateSelectedLayers={() => {
+                    if (!editor.duplicateSelectedLayers()) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onMergeSelectedLayers={editor.mergeSelectedLayers}
+                  onDeleteSelectedLayers={() => {
+                    if (!editor.deleteSelectedLayers()) {
+                      showToast(t('cannotDeleteLastLayer'), 'warning')
+                    }
+                  }}
+                  onAddLayer={() => {
+                    if (!editor.addNewLayer()) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onDuplicateLayer={(id) => {
+                    if (!editor.duplicateLayer(id)) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onDeleteLayer={(id) => {
+                    if (!editor.deleteLayer(id)) {
+                      showToast(t('cannotDeleteLastLayer'), 'warning')
+                    }
+                  }}
+                  onMergeDown={editor.mergeLayerDown}
+                  onUpdateLayer={editor.updateLayerProps}
+                  onReorderLayers={editor.reorderLayers}
+                  onClearLayer={editor.clearLayerPixels}
+                  onCopyLayer={(id) => {
+                    if (editor.copyLayerToClipboard(id)) {
+                      showToast(t('toastCopied'))
+                    }
+                  }}
+                  onFlipLayer={editor.flipLayer}
+                  onStartLayerMoveOnCanvas={editor.startLayerMove}
+                  onAddFirstAnimationFrame={
+                    editor.timeline.frames.length <= 1
+                      ? () => editor.duplicateFrame('independent')
+                      : undefined
+                  }
+                />
+              </PcDockablePanel>
+            )}
+
+          {/* Center Canvas Viewport */}
+          <div className="flex-1 min-w-0 min-h-0 relative">
+            <InteractiveViewport
+              projectId={editor.project.id}
+              width={editor.project.width}
+              height={editor.project.height}
+              compositedBuffer={editor.compositedBuffer}
+              onionPrevBuffer={editor.onionPrevBuffer}
+              onionNextBuffer={editor.onionNextBuffer}
+              onionOpacity={editor.onionSkin.opacity}
+              isPlaying={editor.isPlaying}
+              tool={editor.tool}
+              toolSettings={editor.toolSettings}
+              cursor={editor.cursor}
+              stepPhase={editor.stepPhase}
+              floatingShape={editor.floatingShape}
+              moveSession={editor.moveSession}
+              symmetryMode={editor.symmetryMode}
+              showSymmetryGuide={settings.showSymmetryGuide}
+              tilePreviewGrid={editor.tilePreviewGrid}
+              seamlessWrapMode={editor.seamlessWrapMode}
+              hasSelection={editor.hasSelection}
+              selectionMask={editor.selectionMask}
+              worldSelection={editor.worldSelection}
+              showGrid={settings.showGrid}
+              checkerboardDark={settings.checkerboardDark}
+              activeHexColor={editor.activeHexColor}
+              isTransparentColor={editor.isTransparentColorSelected}
+              eyedropperDoubleTap={settings.eyedropperDoubleTap}
+              cursorSpeed={settings.cursorSpeed}
+              cursorSize={settings.cursorSize}
+              previewFlipX={previewFlipX}
+              previewFlipY={previewFlipY}
+              grayscalePreview={Boolean(settings.grayscalePreview)}
+              onResetPreviewFlip={() => {
+                setPreviewFlipX(false)
+                setPreviewFlipY(false)
+              }}
+              onResetGrayscalePreview={() => {
+                void updateSettings({ grayscalePreview: false })
+              }}
+              fitTrigger={fitTrigger}
+              onModalityChange={setInputModality}
+              onMoveCursor={editor.moveCursorTo}
+              onBeginDrawAt={(pt, allowOutOfBounds) => {
+                if (optionsOpen) setOptionsOpen(false)
+                editor.beginDrawAction(pt, allowOutOfBounds)
+              }}
+              onEndDraw={editor.endDrawAction}
+              onAbortStroke={editor.abortStrokePreview}
+              onDoubleTapEyedropper={() => {
+                editor.pickColorAtCurrentCursor()
+              }}
+              onMoveFloatingShape={editor.moveFloatingShape}
+              onUpdateMoveOffset={editor.updateActiveMoveOffset}
+            />
+          </div>
+
+          {/* Right Docked PC Panels (Default for Layers on PC!) */}
+          {isDesktopViewport &&
+            pcWorkspace.previewPanel.mode === 'dock-right' && (
+              <PcDockablePanel
+                panelId="preview"
+                title={t('pcPreviewPanelTitle')}
+                icon="eye"
+                mode={pcWorkspace.previewPanel.mode}
+                floatX={pcWorkspace.previewPanel.floatX}
+                floatY={pcWorkspace.previewPanel.floatY}
+                width={pcWorkspace.previewPanel.width}
+                minWidth={180}
+                maxWidth={380}
+                containerRef={workspaceMainRef}
+                onChangeMode={(mode) => updatePcPreviewPanel({ mode })}
+                onChangeFloatPos={(floatX, floatY) =>
+                  updatePcPreviewPanel({ floatX, floatY })
+                }
+                onChangeWidth={(width) => updatePcPreviewPanel({ width })}
+                testId="pc-preview-panel"
+              >
+                <PcLivePreviewContent
+                  canvasWidth={editor.project.width}
+                  canvasHeight={editor.project.height}
+                  compositedBuffer={editor.compositedBuffer}
+                  checkerDark={settings.checkerboardDark}
+                  previewFlipX={previewFlipX}
+                  previewFlipY={previewFlipY}
+                  grayscalePreview={Boolean(settings.grayscalePreview)}
+                  scale={pcWorkspace.previewPanel.scale}
+                  onChangeScale={(scale: PcPreviewScale) =>
+                    updatePcPreviewPanel({ scale })
+                  }
+                  isPlaying={editor.isPlaying}
+                  frameCount={editor.timeline.frames.length}
+                  activeFrameNumber={Math.max(
+                    1,
+                    editor.timeline.frames.findIndex(
+                      (f) => f.id === editor.timeline.activeFrameId
+                    ) + 1
+                  )}
+                  onTogglePlay={editor.togglePlay}
+                />
+              </PcDockablePanel>
+            )}
+
+          {isPcLayersPanelVisible &&
+            pcWorkspace.layersPanel.mode === 'dock-right' && (
+              <PcDockablePanel
+                panelId="layers"
+                title={`${t('layersTitle')} (${editor.layers.length})`}
+                icon="layers"
+                mode={pcWorkspace.layersPanel.mode}
+                floatX={pcWorkspace.layersPanel.floatX}
+                floatY={pcWorkspace.layersPanel.floatY}
+                width={pcWorkspace.layersPanel.width}
+                minWidth={220}
+                maxWidth={420}
+                containerRef={workspaceMainRef}
+                onChangeMode={(mode) => updatePcLayersPanel({ mode })}
+                onChangeFloatPos={(floatX, floatY) =>
+                  updatePcLayersPanel({ floatX, floatY })
+                }
+                onChangeWidth={(width) => updatePcLayersPanel({ width })}
+                testId="pc-layers-panel"
+              >
+                <LayerPanelContent
+                  sidebarFullHeight
+                  reorderScopeId="pc-right-layers"
+                  palette={editor.palette}
+                  canvasWidth={editor.project.width}
+                  canvasHeight={editor.project.height}
+                  checkerDark={settings.checkerboardDark}
+                  layers={editor.layers}
+                  activeLayerId={editor.activeLayerId}
+                  selectedLayerIds={editor.selectedLayerIds}
+                  onSelectLayer={editor.setActiveLayerId}
+                  onToggleLayerSelected={editor.toggleLayerSelected}
+                  onClearLayerSelection={editor.clearLayerSelection}
+                  onStartMultiLayerMoveOnCanvas={editor.startMultiLayerMove}
+                  onDuplicateSelectedLayers={() => {
+                    if (!editor.duplicateSelectedLayers()) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onMergeSelectedLayers={editor.mergeSelectedLayers}
+                  onDeleteSelectedLayers={() => {
+                    if (!editor.deleteSelectedLayers()) {
+                      showToast(t('cannotDeleteLastLayer'), 'warning')
+                    }
+                  }}
+                  onAddLayer={() => {
+                    if (!editor.addNewLayer()) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onDuplicateLayer={(id) => {
+                    if (!editor.duplicateLayer(id)) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onDeleteLayer={(id) => {
+                    if (!editor.deleteLayer(id)) {
+                      showToast(t('cannotDeleteLastLayer'), 'warning')
+                    }
+                  }}
+                  onMergeDown={editor.mergeLayerDown}
+                  onUpdateLayer={editor.updateLayerProps}
+                  onReorderLayers={editor.reorderLayers}
+                  onClearLayer={editor.clearLayerPixels}
+                  onCopyLayer={(id) => {
+                    if (editor.copyLayerToClipboard(id)) {
+                      showToast(t('toastCopied'))
+                    }
+                  }}
+                  onFlipLayer={editor.flipLayer}
+                  onStartLayerMoveOnCanvas={editor.startLayerMove}
+                  onAddFirstAnimationFrame={
+                    editor.timeline.frames.length <= 1
+                      ? () => editor.duplicateFrame('independent')
+                      : undefined
+                  }
+                />
+              </PcDockablePanel>
+            )}
+
+          {/* Freely Draggable Floating PC Panels (Overlaying workspaceMainRef) */}
+          {isDesktopViewport &&
+            pcWorkspace.previewPanel.mode === 'floating' && (
+              <PcDockablePanel
+                panelId="preview"
+                title={t('pcPreviewPanelTitle')}
+                icon="eye"
+                mode={pcWorkspace.previewPanel.mode}
+                floatX={pcWorkspace.previewPanel.floatX}
+                floatY={pcWorkspace.previewPanel.floatY}
+                width={pcWorkspace.previewPanel.width}
+                minWidth={180}
+                maxWidth={380}
+                containerRef={workspaceMainRef}
+                onChangeMode={(mode) => updatePcPreviewPanel({ mode })}
+                onChangeFloatPos={(floatX, floatY) =>
+                  updatePcPreviewPanel({ floatX, floatY })
+                }
+                onChangeWidth={(width) => updatePcPreviewPanel({ width })}
+                testId="pc-preview-panel"
+              >
+                <PcLivePreviewContent
+                  canvasWidth={editor.project.width}
+                  canvasHeight={editor.project.height}
+                  compositedBuffer={editor.compositedBuffer}
+                  checkerDark={settings.checkerboardDark}
+                  previewFlipX={previewFlipX}
+                  previewFlipY={previewFlipY}
+                  grayscalePreview={Boolean(settings.grayscalePreview)}
+                  scale={pcWorkspace.previewPanel.scale}
+                  onChangeScale={(scale: PcPreviewScale) =>
+                    updatePcPreviewPanel({ scale })
+                  }
+                  isPlaying={editor.isPlaying}
+                  frameCount={editor.timeline.frames.length}
+                  activeFrameNumber={Math.max(
+                    1,
+                    editor.timeline.frames.findIndex(
+                      (f) => f.id === editor.timeline.activeFrameId
+                    ) + 1
+                  )}
+                  onTogglePlay={editor.togglePlay}
+                />
+              </PcDockablePanel>
+            )}
+
+          {isPcLayersPanelVisible &&
+            pcWorkspace.layersPanel.mode === 'floating' && (
+              <PcDockablePanel
+                panelId="layers"
+                title={`${t('layersTitle')} (${editor.layers.length})`}
+                icon="layers"
+                mode={pcWorkspace.layersPanel.mode}
+                floatX={pcWorkspace.layersPanel.floatX}
+                floatY={pcWorkspace.layersPanel.floatY}
+                width={pcWorkspace.layersPanel.width}
+                minWidth={220}
+                maxWidth={420}
+                containerRef={workspaceMainRef}
+                onChangeMode={(mode) => updatePcLayersPanel({ mode })}
+                onChangeFloatPos={(floatX, floatY) =>
+                  updatePcLayersPanel({ floatX, floatY })
+                }
+                onChangeWidth={(width) => updatePcLayersPanel({ width })}
+                testId="pc-layers-panel"
+              >
+                <LayerPanelContent
+                  sidebarFullHeight
+                  reorderScopeId="pc-floating-layers"
+                  palette={editor.palette}
+                  canvasWidth={editor.project.width}
+                  canvasHeight={editor.project.height}
+                  checkerDark={settings.checkerboardDark}
+                  layers={editor.layers}
+                  activeLayerId={editor.activeLayerId}
+                  selectedLayerIds={editor.selectedLayerIds}
+                  onSelectLayer={editor.setActiveLayerId}
+                  onToggleLayerSelected={editor.toggleLayerSelected}
+                  onClearLayerSelection={editor.clearLayerSelection}
+                  onStartMultiLayerMoveOnCanvas={editor.startMultiLayerMove}
+                  onDuplicateSelectedLayers={() => {
+                    if (!editor.duplicateSelectedLayers()) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onMergeSelectedLayers={editor.mergeSelectedLayers}
+                  onDeleteSelectedLayers={() => {
+                    if (!editor.deleteSelectedLayers()) {
+                      showToast(t('cannotDeleteLastLayer'), 'warning')
+                    }
+                  }}
+                  onAddLayer={() => {
+                    if (!editor.addNewLayer()) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onDuplicateLayer={(id) => {
+                    if (!editor.duplicateLayer(id)) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onDeleteLayer={(id) => {
+                    if (!editor.deleteLayer(id)) {
+                      showToast(t('cannotDeleteLastLayer'), 'warning')
+                    }
+                  }}
+                  onMergeDown={editor.mergeLayerDown}
+                  onUpdateLayer={editor.updateLayerProps}
+                  onReorderLayers={editor.reorderLayers}
+                  onClearLayer={editor.clearLayerPixels}
+                  onCopyLayer={(id) => {
+                    if (editor.copyLayerToClipboard(id)) {
+                      showToast(t('toastCopied'))
+                    }
+                  }}
+                  onFlipLayer={editor.flipLayer}
+                  onStartLayerMoveOnCanvas={editor.startLayerMove}
+                  onAddFirstAnimationFrame={
+                    editor.timeline.frames.length <= 1
+                      ? () => editor.duplicateFrame('independent')
+                      : undefined
+                  }
+                />
+              </PcDockablePanel>
+            )}
         </main>
 
         {/* Lower Dock */}
@@ -706,13 +1325,13 @@ export function EditorPage() {
                 type="button"
                 onClick={() => setWorkspaceTab('tools')}
                 className={`relative min-h-[32px] px-2.5 text-xs font-bold flex items-center justify-center gap-1 overflow-hidden ${
-                  workspaceTab === 'tools'
+                  activeWorkspaceTab === 'tools'
                     ? 'text-[var(--accent-primary-fg)] border-2 border-[var(--border-strong)] cursor-pointer'
                     : 'pixel-btn'
                 }`}
                 data-testid="workspace-tab-tools"
               >
-                {workspaceTab === 'tools' && (
+                {activeWorkspaceTab === 'tools' && (
                   <motion.span
                     layoutId="workspace-active-tab-pill"
                     transition={
@@ -736,7 +1355,7 @@ export function EditorPage() {
                   setWorkspaceTab('frames')
                 }}
                 className={`relative min-h-[32px] px-2.5 text-xs font-bold flex items-center justify-center gap-1 overflow-hidden ${
-                  workspaceTab === 'frames'
+                  activeWorkspaceTab === 'frames'
                     ? 'text-[var(--accent-primary-fg)] border-2 border-[var(--border-strong)] cursor-pointer'
                     : 'pixel-btn'
                 }`}
@@ -746,7 +1365,7 @@ export function EditorPage() {
                     : 'workspace-tab-layers'
                 }
               >
-                {workspaceTab === 'frames' && (
+                {activeWorkspaceTab === 'frames' && (
                   <motion.span
                     layoutId="workspace-active-tab-pill"
                     transition={
@@ -788,37 +1407,37 @@ export function EditorPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={editor.togglePlay}
-                  aria-pressed={editor.isPlaying}
-                  className={`min-h-[30px] px-2 text-[11px] font-bold flex items-center gap-1 ${
-                    editor.isPlaying
-                      ? 'pixel-btn pixel-btn-teal'
-                      : 'pixel-btn'
-                  }`}
-                  data-testid="quick-play-toggle-btn"
-                >
-                  <PixelIcon
-                    name={editor.isPlaying ? 'pause' : 'play'}
-                    size={11}
-                  />
-                  <span>
-                    {Math.max(
-                      1,
-                      editor.timeline.frames.findIndex(
-                        (f) => f.id === editor.timeline.activeFrameId
-                      ) + 1
-                    )}
-                    /{editor.timeline.frames.length}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => editor.stepFrame(1)}
-                  className="pixel-btn min-w-[30px] min-h-[30px] flex items-center justify-center"
-                  title={t('nextFrameBtn')}
-                  data-testid="quick-next-frame-btn"
-                >
-                  <PixelIcon name="arrowRight" size={12} />
+                    onClick={editor.togglePlay}
+                    aria-pressed={editor.isPlaying}
+                    className={`min-h-[30px] px-2 text-[11px] font-bold flex items-center gap-1 ${
+                      editor.isPlaying
+                        ? 'pixel-btn pixel-btn-teal'
+                        : 'pixel-btn'
+                    }`}
+                    data-testid="quick-play-toggle-btn"
+                  >
+                    <PixelIcon
+                      name={editor.isPlaying ? 'pause' : 'play'}
+                      size={11}
+                    />
+                    <span>
+                      {Math.max(
+                        1,
+                        editor.timeline.frames.findIndex(
+                          (f) => f.id === editor.timeline.activeFrameId
+                        ) + 1
+                      )}
+                      /{editor.timeline.frames.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => editor.stepFrame(1)}
+                    className="pixel-btn min-w-[30px] min-h-[30px] flex items-center justify-center"
+                    title={t('nextFrameBtn')}
+                    data-testid="quick-next-frame-btn"
+                  >
+                    <PixelIcon name="arrowRight" size={12} />
                 </button>
               </div>
             )}
@@ -827,7 +1446,7 @@ export function EditorPage() {
           {/* 2. Workspace Content (`ツール` Multi-Row Grid OR `レイヤー` [1 frame] / `タイムライン` [>=2 frames]) */}
           <motion.div
             key={
-              workspaceTab === 'tools'
+              activeWorkspaceTab === 'tools'
                 ? 'dock-tools'
                 : editor.timeline.frames.length <= 1
                   ? 'dock-layers'
@@ -841,7 +1460,7 @@ export function EditorPage() {
             }}
             className="flex flex-col shrink-0"
           >
-            {workspaceTab === 'tools' ? (
+            {activeWorkspaceTab === 'tools' ? (
               <MultiRowToolGrid
                 tool={editor.tool}
                 toolSettings={editor.toolSettings}
@@ -1170,6 +1789,15 @@ export function EditorPage() {
           onChangeTilePreviewGrid={editor.setTilePreviewGrid}
           seamlessWrapMode={editor.seamlessWrapMode}
           onChangeSeamlessWrapMode={editor.setSeamlessWrapMode}
+          onOpenKeyboardShortcuts={() => {
+            setGlobalSettingsOpen(false)
+            setShortcutsModalOpen(true)
+          }}
+        />
+
+        <KeyboardShortcutsModal
+          open={shortcutsModalOpen}
+          onClose={() => setShortcutsModalOpen(false)}
         />
 
         <ExportSpriteSheetModal

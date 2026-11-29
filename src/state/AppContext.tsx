@@ -104,6 +104,8 @@ const AppContext = createContext<AppContextValue | null>(null)
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false)
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS)
+  const settingsRef = useRef<AppSettings>(DEFAULT_APP_SETTINGS)
+  settingsRef.current = settings
   const [palettes, setPalettes] = useState<PaletteData[]>([])
   const [projects, setProjects] = useState<ProjectRecord[]>([])
   const [migrationProgress, setMigrationProgress] =
@@ -250,11 +252,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const list = await db.projects.orderBy('order').toArray()
     if (!mountedRef.current) return
     setProjects(list)
-    const latestSettings = await db.settings.get('app-settings')
-    if (!mountedRef.current) return
-    if (latestSettings) {
-      setSettings(normalizeAppSettings(latestSettings))
-    }
     setBackupCheckTick(Date.now())
     void refreshOriginStorage()
   }, [refreshOriginStorage])
@@ -272,6 +269,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setMigrationProgress(null)
     setMigrationSummary(init.migrationSummary)
     setSettings(init.settings)
+    settingsRef.current = init.settings
     setPalettes(init.palettes)
     const projs = await db.projects.orderBy('order').toArray()
     if (!mountedRef.current) return
@@ -302,29 +300,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const updateSettings = useCallback(async (patch: Partial<AppSettings>) => {
-    setSettings((prev) => normalizeAppSettings({ ...prev, ...patch, id: 'app-settings' }))
-    const stored = await db.settings.get('app-settings')
-    const base = normalizeAppSettings(stored)
-    const next = normalizeAppSettings({ ...base, ...patch, id: 'app-settings' })
-    await db.settings.put(next)
-    if (!mountedRef.current) return
+    const next = normalizeAppSettings({
+      ...settingsRef.current,
+      ...patch,
+      id: 'app-settings',
+    })
+    settingsRef.current = next
     setSettings(next)
+    await db.settings.put(next)
   }, [])
 
   const updateUiSize = useCallback(async (patch: Partial<UiSizeConfig>) => {
-    setSettings((prev) => {
-      const nextUi: UiSizeConfig = {
-        ...prev.uiSize,
-        ...patch,
-      }
-      const next = normalizeAppSettings({
-        ...prev,
-        uiSize: nextUi,
-        id: 'app-settings',
-      })
-      void db.settings.put(next)
-      return next
+    const nextUi: UiSizeConfig = {
+      ...settingsRef.current.uiSize,
+      ...patch,
+    }
+    const next = normalizeAppSettings({
+      ...settingsRef.current,
+      uiSize: nextUi,
+      id: 'app-settings',
     })
+    settingsRef.current = next
+    setSettings(next)
+    await db.settings.put(next)
   }, [])
 
   const addCustomCanvasPreset = useCallback(

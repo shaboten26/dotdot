@@ -27,9 +27,17 @@ import {
 } from '../engine/selection'
 import { App } from '../App'
 import {
+  assignKeyboardShortcut,
+  DEFAULT_KEYBOARD_SHORTCUTS,
+  keyboardEventToShortcutCombo,
+  matchShortcutAction,
+} from '../utils/keyboardShortcuts'
+import {
   db,
+  DEFAULT_PC_WORKSPACE_LAYOUT,
   DEFAULT_UI_SIZE_CONFIG,
   normalizeAppSettings,
+  normalizePcWorkspaceLayout,
   UI_SIZE_PRESETS,
 } from '../db/database'
 import type { LayerRuntime, ToolSettings } from '../types'
@@ -51,6 +59,7 @@ const BASE_TOOL_SETTINGS: ToolSettings = {
   gradientType: 'linear',
   gradientFixedRatio: false,
   gradientSteps: 4,
+  gradientContiguous: false,
   lineType: 'line',
   lineSize: 1,
   lineShape: 'square',
@@ -1767,5 +1776,385 @@ describe('UX Improvements (Sections 4-1, 4-2, 4-3, 4-4, 4-7)', () => {
     expect(migrated.uiSize).toEqual(DEFAULT_UI_SIZE_CONFIG)
 
     vi.restoreAllMocks()
+  })
+
+  it('PC Workspace Panels (Always-Visible Right-Docked Layers, Dockable/Floating Live Preview, Free Drag Positioning) & Customizable PC Keyboard Shortcuts', async () => {
+    // 1. Unit-verify Keyboard Shortcut normalization, matching, and automatic conflict reassignment
+    expect(DEFAULT_PC_WORKSPACE_LAYOUT.layersPanel.mode).toBe('dock-right')
+    expect(DEFAULT_PC_WORKSPACE_LAYOUT.previewPanel.mode).toBe('hidden')
+    expect(normalizePcWorkspaceLayout(null).layersPanel.mode).toBe('dock-right')
+
+    expect(
+      keyboardEventToShortcutCombo({
+        key: 'b',
+        code: 'KeyB',
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        shiftKey: false,
+      })
+    ).toBe('B')
+    expect(
+      keyboardEventToShortcutCombo({
+        key: 'z',
+        code: 'KeyZ',
+        ctrlKey: true,
+        metaKey: false,
+        altKey: false,
+        shiftKey: true,
+      })
+    ).toBe('Ctrl+Shift+Z')
+
+    // Assigning 'B' (currently toolPen) to toolEraser automatically clears toolPen's duplicate combo
+    const conflictRes = assignKeyboardShortcut(
+      DEFAULT_KEYBOARD_SHORTCUTS,
+      'toolEraser',
+      'b'
+    )
+    expect(conflictRes.next.toolEraser).toBe('B')
+    expect(conflictRes.next.toolPen).toBe('')
+    expect(conflictRes.clearedConflictAction).toBe('toolPen')
+    expect(
+      matchShortcutAction(
+        {
+          key: 'b',
+          code: 'KeyB',
+          ctrlKey: false,
+          metaKey: false,
+          altKey: false,
+          shiftKey: false,
+        },
+        conflictRes.next
+      )
+    ).toBe('toolEraser')
+
+    // 2. Full Desktop E2E verification (`window.innerWidth = 1280` >= 900px)
+    await db.projects.clear()
+    await db.layerPixels.clear()
+    await db.celBuffers.clear()
+    await db.histories.clear()
+    await db.settings.clear()
+
+    const origInnerWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: 1280,
+    })
+    window.dispatchEvent(new Event('resize'))
+
+    try {
+      window.history.pushState({}, '', '/')
+      render(<App />)
+
+      // Create a 16x16 artwork and enter Editor on Desktop
+      fireEvent.click(await screen.findByTestId('empty-create-artwork-btn'))
+      fireEvent.click(screen.getByTestId('builtin-preset-16x16'))
+      fireEvent.click(screen.getByTestId('confirm-create-artwork-btn'))
+
+      // A. On PC (>=900px), Layers panel is docked on the right (`dock-right`) by default!
+      const pcLayersPanel = await screen.findByTestId('pc-layers-panel')
+      expect(pcLayersPanel.getAttribute('data-panel-mode')).toBe('dock-right')
+      expect(screen.getByTestId('pc-header-workspace-bar')).toBeTruthy()
+      expect(screen.queryByTestId('pc-preview-panel')).toBeNull()
+
+      // Can add a layer directly from the always-visible right-side PC Layers panel!
+      fireEvent.click(screen.getByTestId('add-layer-btn'))
+      await waitFor(() => {
+        expect(pcLayersPanel.textContent).toContain('2')
+      })
+
+      // B. Switch Layers panel between Left Dock (`dock-left`), Floating (`floating`), and Right Dock (`dock-right`)
+      fireEvent.click(screen.getByTestId('pc-layers-panel-mode-dock-left'))
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('pc-layers-panel').getAttribute('data-panel-mode')
+        ).toBe('dock-left')
+      })
+
+      fireEvent.click(screen.getByTestId('pc-layers-panel-mode-floating'))
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('pc-layers-panel').getAttribute('data-panel-mode')
+        ).toBe('floating')
+      })
+
+      // C. Open PC Live Preview panel via header toggle button (or `P` shortcut), drag freely in floating mode, switch zoom & dock modes
+      fireEvent.click(screen.getByTestId('pc-toggle-preview-btn'))
+      const pcPreviewPanel = await screen.findByTestId('pc-preview-panel')
+      expect(pcPreviewPanel.getAttribute('data-panel-mode')).toBe('floating')
+      expect(screen.getByTestId('pc-live-preview-canvas')).toBeTruthy()
+
+      // Mock workspace main rect so floating drag clamps realistically
+      const mainEl = screen.getByTestId('editor-workspace-main')
+      vi.spyOn(mainEl, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        width: 1200,
+        height: 700,
+        right: 1200,
+        bottom: 700,
+        toJSON: () => ({}),
+      } as DOMRect)
+
+      // Drag floating Preview panel header from (24, 24) by (+140, +90) -> moves to (164px, 114px) and persists in DB!
+      const previewHeader = screen.getByTestId('pc-preview-panel-header')
+      fireEvent.pointerDown(previewHeader, {
+        pointerId: 71,
+        pointerType: 'mouse',
+        button: 0,
+        clientX: 100,
+        clientY: 40,
+      })
+      fireEvent.pointerMove(previewHeader, {
+        pointerId: 71,
+        pointerType: 'mouse',
+        clientX: 240,
+        clientY: 130,
+      })
+      fireEvent.pointerUp(previewHeader, {
+        pointerId: 71,
+        pointerType: 'mouse',
+        clientX: 240,
+        clientY: 130,
+      })
+      await waitFor(() => {
+        const panel = screen.getByTestId('pc-preview-panel') as HTMLElement
+        expect(panel.style.left).toBe('164px')
+        expect(panel.style.top).toBe('114px')
+      })
+
+      // Change Live Preview zoom to `2x` (`32px x 32px` for 16x16 canvas) and dock Preview to Right (`dock-right`)
+      fireEvent.click(screen.getByTestId('pc-preview-scale-2x'))
+      await waitFor(() => {
+        const pvCanvas = screen.getByTestId(
+          'pc-live-preview-canvas'
+        ) as HTMLCanvasElement
+        expect(pvCanvas.style.width).toBe('32px')
+        expect(pvCanvas.style.height).toBe('32px')
+      })
+
+      fireEvent.click(screen.getByTestId('pc-preview-panel-mode-dock-right'))
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('pc-preview-panel').getAttribute('data-panel-mode')
+        ).toBe('dock-right')
+      })
+
+      // Dock Layers back to right as well -> both Preview and Layers coexist cleanly on the right!
+      fireEvent.click(screen.getByTestId('pc-layers-panel-mode-dock-right'))
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('pc-layers-panel').getAttribute('data-panel-mode')
+        ).toBe('dock-right')
+      })
+
+      // D. Open Keyboard Shortcuts modal from PC header bar, rebind `toolFill` to `'F'`, close modal, and press `'f'` to switch tool!
+      fireEvent.click(screen.getByTestId('pc-open-shortcuts-btn'))
+      const bindFillBtn = await screen.findByTestId('shortcut-bind-btn-toolFill')
+      expect(bindFillBtn.textContent).toBe('G')
+
+      fireEvent.click(bindFillBtn)
+      expect(bindFillBtn.getAttribute('aria-pressed')).toBe('true')
+
+      // Press 'f' (`code: 'KeyF'`) while recording -> binds `toolFill` to `'F'` without triggering background tools!
+      fireEvent.keyDown(window, {
+        key: 'f',
+        code: 'KeyF',
+      })
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('shortcut-bind-btn-toolFill').textContent
+        ).toBe('F')
+      })
+
+      // Close Shortcuts modal via its Close button
+      fireEvent.click(screen.getByTestId('modal-close-btn'))
+      await waitFor(() => {
+        expect(screen.queryByTestId('keyboard-shortcuts-editor')).toBeNull()
+      })
+
+      // Now press 'f' in the Editor -> switches active tool to `'fill'`!
+      expect(screen.getByTestId('tool-pen').getAttribute('aria-pressed')).toBe(
+        'true'
+      )
+      fireEvent.keyDown(window, {
+        key: 'f',
+        code: 'KeyF',
+      })
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('tool-fill').getAttribute('aria-pressed')
+        ).toBe('true')
+      })
+
+      // Verify customized PC workspace & shortcuts persisted into IndexedDB `app-settings`!
+      const storedSettings = await db.settings.get('app-settings')
+      expect(storedSettings?.pcWorkspace?.layersPanel.mode).toBe('dock-right')
+      expect(storedSettings?.pcWorkspace?.previewPanel.mode).toBe('dock-right')
+      expect(storedSettings?.pcWorkspace?.previewPanel.floatX).toBe(164)
+      expect(storedSettings?.pcWorkspace?.previewPanel.floatY).toBe(114)
+      expect(storedSettings?.pcWorkspace?.previewPanel.scale).toBe('2x')
+      expect(storedSettings?.keyboardShortcuts?.toolFill).toBe('F')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: origInnerWidth,
+      })
+      window.dispatchEvent(new Event('resize'))
+      vi.restoreAllMocks()
+    }
+  }, 15000)
+
+  it('Gradient Overdraw & Stacking Fix: allows painting gradients over existing drawn multi-color pixels on the same layer, stacking multiple gradients cleanly, and opting into contiguous-only mode when desired', () => {
+    const W = 16
+    const H = 8
+    // Indexed Pixel Buffer stores 1-byte palette slot indices in `r/g/b` (`0..254`, `255` = transparent)
+    const LINEART = { r: 1, g: 1, b: 1, a: 255 }
+    const FILL_BASE = { r: 2, g: 2, b: 2, a: 255 }
+    const GRAD_1 = { r: 3, g: 3, b: 3, a: 255 }
+    const GRAD_2 = { r: 4, g: 4, b: 4, a: 255 }
+
+    // 1. Prepare a layer that ALREADY has multi-color drawn pixels:
+    //    - Base fill across the whole layer
+    //    - Vertical lineart barrier at x = 6 and x = 11 dividing the canvas into 3 regions
+    const buf = createPixelBuffer(W, H)
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        setPixel(buf, W, H, x, y, x === 6 || x === 11 ? LINEART : FILL_BASE)
+      }
+    }
+
+    // 2. Apply First Linear Gradient across the ENTIRE layer (x=0 -> x=15) with default `contiguous: false`:
+    //    Previously this stopped at the lineart barrier `x = 6` or failed when starting on drawn pixels!
+    applyGradientFloodFill(buf, {
+      width: W,
+      height: H,
+      startX: 0,
+      startY: 0,
+      endX: 15,
+      endY: 0,
+      color: GRAD_1,
+      gradientType: 'linear',
+      steps: 8,
+    })
+
+    // Verify GRAD_1 painted smoothly across x < 6, OVER x = 6 lineart, AND into x > 6 (7..14)!
+    let paintedPastFirstBarrier = 0
+    let paintedOnBarrier = 0
+    for (let y = 0; y < H; y++) {
+      const barrierPx = getPixel(buf, W, H, 6, y)
+      if (
+        barrierPx.r === GRAD_1.r &&
+        barrierPx.g === GRAD_1.g &&
+        barrierPx.b === GRAD_1.b
+      ) {
+        paintedOnBarrier++
+      }
+      for (let x = 7; x <= 13; x++) {
+        const px = getPixel(buf, W, H, x, y)
+        if (px.r === GRAD_1.r && px.g === GRAD_1.g && px.b === GRAD_1.b) {
+          paintedPastFirstBarrier++
+        }
+      }
+    }
+    expect(paintedOnBarrier).toBeGreaterThan(0)
+    expect(paintedPastFirstBarrier).toBeGreaterThan(0)
+
+    // 3. Stack a SECOND Gradient (`GRAD_2`, radial from right side `(15, 4)` -> `(4, 4)`) ON TOP of the already-dithered GRAD_1 + FILL_BASE + LINEART!
+    //    Previously, starting on a dithered pixel only connected to sparse disconnected checkerboard dots!
+    applyGradientFloodFill(buf, {
+      width: W,
+      height: H,
+      startX: 15,
+      startY: 4,
+      endX: 4,
+      endY: 4,
+      color: GRAD_2,
+      gradientType: 'radial',
+      fixedRatio: true,
+      steps: 8,
+    })
+
+    // Origin (15, 4) is solid GRAD_2, and the overlap zone contains stacked GRAD_2 + preserved GRAD_1 + preserved FILL_BASE!
+    expect(getPixel(buf, W, H, 15, 4)).toEqual(GRAD_2)
+    let countGrad1AfterStack = 0
+    let countGrad2AfterStack = 0
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const px = getPixel(buf, W, H, x, y)
+        expect(px.a).toBe(255)
+        if (px.r === GRAD_1.r && px.g === GRAD_1.g && px.b === GRAD_1.b) {
+          countGrad1AfterStack++
+        }
+        if (px.r === GRAD_2.r && px.g === GRAD_2.g && px.b === GRAD_2.b) {
+          countGrad2AfterStack++
+        }
+      }
+    }
+    expect(countGrad1AfterStack).toBeGreaterThan(0)
+    expect(countGrad2AfterStack).toBeGreaterThan(8)
+
+    // 4. Optional `contiguous: true` mode restricts gradient strictly to the contiguous same-color region when explicitly enabled
+    const bufContig = createPixelBuffer(W, H)
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        setPixel(bufContig, W, H, x, y, x === 6 ? LINEART : FILL_BASE)
+      }
+    }
+    applyGradientFloodFill(bufContig, {
+      width: W,
+      height: H,
+      startX: 0,
+      startY: 0,
+      endX: 15,
+      endY: 0,
+      color: GRAD_1,
+      gradientType: 'linear',
+      steps: 8,
+      contiguous: true,
+      connectivity: 4,
+    })
+    for (let y = 0; y < H; y++) {
+      expect(getPixel(bufContig, W, H, 6, y)).toEqual(LINEART)
+      for (let x = 7; x < W; x++) {
+        expect(getPixel(bufContig, W, H, x, y)).toEqual(FILL_BASE)
+      }
+    }
+
+    // 5. Verify UI checkbox `gradient-contiguous-checkbox` defaults to unchecked (`false`) and toggles cleanly
+    const onChange = vi.fn()
+    render(
+      <AppProvider>
+        <ToolDetailPopover
+          open={true}
+          tool="fill"
+          settings={{ ...BASE_TOOL_SETTINGS, fillMode: 'gradient' }}
+          paletteColors={['#000000', '#FFFFFF']}
+          eyedropperDoubleTap={true}
+          onToggleEyedropperDoubleTap={vi.fn()}
+          hasSelection={false}
+          hasClipboard={false}
+          onChange={onChange}
+          onClose={vi.fn()}
+          onCut={vi.fn()}
+          onCopy={vi.fn()}
+          onPaste={vi.fn()}
+          onFlipSelection={vi.fn()}
+          onNudgeSelection={vi.fn()}
+          onStartSelectionMove={vi.fn()}
+          onInvertSelection={vi.fn()}
+          onClearSelection={vi.fn()}
+          onApplyOutline={vi.fn()}
+        />
+      </AppProvider>
+    )
+    const contigCheckbox = screen.getByTestId('gradient-contiguous-checkbox')
+    expect(contigCheckbox.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(contigCheckbox)
+    expect(onChange).toHaveBeenCalledWith({ gradientContiguous: true })
   })
 })

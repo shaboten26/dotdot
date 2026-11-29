@@ -74,11 +74,15 @@ interface LayerSheetProps {
 export type LayerPanelContentProps = Omit<LayerSheetProps, 'open' | 'onClose'> & {
   onClose?: () => void
   compactInline?: boolean
+  sidebarFullHeight?: boolean
+  reorderScopeId?: string
 }
 
 export function LayerPanelContent({
   onClose,
   compactInline = false,
+  sidebarFullHeight = false,
+  reorderScopeId,
   palette,
   canvasWidth,
   canvasHeight,
@@ -136,7 +140,13 @@ export function LayerPanelContent({
       ids: displayIds,
       enabled: menuLayerId === null && renamingId === null && layers.length > 1,
       axis: 'vertical',
-      scopeId: compactInline ? 'inline-layers' : 'modal-layers',
+      scopeId:
+        reorderScopeId ??
+        (sidebarFullHeight
+          ? 'pc-sidebar-layers'
+          : compactInline
+            ? 'inline-layers'
+            : 'modal-layers'),
       onReorder: (nextTopToBottomIds) => {
         onReorderLayers([...nextTopToBottomIds].reverse())
       },
@@ -165,7 +175,13 @@ export function LayerPanelContent({
   }
 
   return (
-    <div className="space-y-2.5">
+    <div
+      className={
+        sidebarFullHeight
+          ? 'flex flex-col flex-1 min-h-0 gap-2'
+          : 'space-y-2.5'
+      }
+    >
       {/* Clean Top Bar: Add Layer + Optional Add Frame (1-frame -> Animation) + Drag Reorder Hint */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -318,7 +334,11 @@ export function LayerPanelContent({
         <div
           ref={listScrollRef}
           className={`space-y-1.5 overflow-y-auto pr-0.5 ${
-            compactInline ? 'max-h-[26dvh]' : 'max-h-[60dvh]'
+            sidebarFullHeight
+              ? 'flex-1 min-h-0'
+              : compactInline
+                ? 'max-h-[26dvh]'
+                : 'max-h-[60dvh]'
           }`}
           data-testid="layer-list-container"
         >

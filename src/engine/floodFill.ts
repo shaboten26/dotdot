@@ -163,12 +163,43 @@ export interface GradientFillOptions {
   colorIndex?: number
   color?: number | RGBA
   connectivity?: Connectivity
+  /**
+   * When `true`, limits gradient drawing to the contiguous same-color region starting at `(startX, startY)`.
+   * Defaults to `false` so gradients paint cleanly over existing layer pixels and can be stacked/layered repeatedly!
+   */
+  contiguous?: boolean
   gradientType?: GradientType
   fixedRatio?: boolean
   steps: GradientSteps
   selectionMask?: Uint8Array | null
   symmetry?: SymmetryMode
   seamlessWrap?: SeamlessWrapMode
+}
+
+function computeGradientTargetMask(
+  sourceBuffer: Uint8Array,
+  width: number,
+  height: number,
+  startX: number,
+  startY: number,
+  contiguous: boolean,
+  connectivity: Connectivity,
+  selectionMask: Uint8Array | null | undefined,
+  seamlessWrap: SeamlessWrapMode
+): Uint8Array | null {
+  if (contiguous) {
+    return computeConnectedRegion(
+      sourceBuffer,
+      width,
+      height,
+      startX,
+      startY,
+      connectivity,
+      selectionMask,
+      seamlessWrap
+    )
+  }
+  return selectionMask ?? null
 }
 
 function applySingleGradientPass(
@@ -190,17 +221,19 @@ function applySingleGradientPass(
     endX,
     endY,
     connectivity = 4,
+    contiguous = false,
     steps,
     selectionMask,
     seamlessWrap = 'none',
   } = options
 
-  const region = computeConnectedRegion(
+  const mask = computeGradientTargetMask(
     sourceBuffer,
     width,
     height,
     startX,
     startY,
+    contiguous,
     connectivity,
     selectionMask,
     seamlessWrap
@@ -217,7 +250,7 @@ function applySingleGradientPass(
     const rowOffset = y * width
     for (let x = 0; x < width; x++) {
       const pIdx = rowOffset + x
-      if (region[pIdx] === 0) continue
+      if (mask && mask[pIdx] === 0) continue
 
       let stepIndex = 0
       if (lenSq === 0) {
@@ -257,18 +290,20 @@ function applyRadialGradientPass(
     endX,
     endY,
     connectivity = 4,
+    contiguous = false,
     fixedRatio = false,
     steps,
     selectionMask,
     seamlessWrap = 'none',
   } = options
 
-  const region = computeConnectedRegion(
+  const mask = computeGradientTargetMask(
     sourceBuffer,
     width,
     height,
     startX,
     startY,
+    contiguous,
     connectivity,
     selectionMask,
     seamlessWrap
@@ -293,7 +328,7 @@ function applyRadialGradientPass(
     const rowOffset = y * width
     for (let x = 0; x < width; x++) {
       const pIdx = rowOffset + x
-      if (region[pIdx] === 0) continue
+      if (mask && mask[pIdx] === 0) continue
 
       let stepIndex = 0
       if (isZeroRadius) {

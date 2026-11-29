@@ -331,6 +331,56 @@ export type UiSizePreset = 'compact' | 'standard' | 'large' | 'custom'
 
 export type GalleryTileSize = 'compact' | 'small' | 'standard' | 'large'
 
+export type PcPanelMode = 'hidden' | 'dock-right' | 'dock-left' | 'floating'
+
+export type PcPreviewScale = 'fit' | '1x' | '2x' | '4x'
+
+export interface PcPanelPlacement {
+  mode: PcPanelMode
+  /** Floating window X offset in px relative to editor canvas workspace */
+  floatX: number
+  /** Floating window Y offset in px relative to editor canvas workspace */
+  floatY: number
+  /** Floating / docked panel width in px */
+  width: number
+}
+
+export interface PcWorkspaceLayout {
+  layersPanel: PcPanelPlacement
+  previewPanel: PcPanelPlacement & {
+    scale: PcPreviewScale
+  }
+}
+
+export type ShortcutActionId =
+  | 'toolPen'
+  | 'toolEraser'
+  | 'toolFill'
+  | 'toolLine'
+  | 'toolShape'
+  | 'toolSelect'
+  | 'toolEyedropper'
+  | 'undo'
+  | 'redo'
+  | 'fitScreen'
+  | 'toggleGrid'
+  | 'toggleGrayscale'
+  | 'flipPreviewH'
+  | 'flipPreviewV'
+  | 'toggleLayersPanel'
+  | 'togglePreviewPanel'
+  | 'openPalette'
+  | 'prevFrame'
+  | 'nextFrame'
+  | 'playPause'
+  | 'toggleOnionSkin'
+
+/**
+ * Normalized keyboard shortcut map (`actionId -> combo string` such as `'B'`, `'Ctrl+Z'`, `'Shift+Z'`, `','`, or `''` for unassigned).
+ * Note: `'Ctrl+...'` matches both `Ctrl` on Windows/Linux and `Cmd (Meta)` on macOS.
+ */
+export type KeyboardShortcutMap = Record<ShortcutActionId, string>
+
 export type CursorDisplaySize = 'small' | 'standard' | 'large'
 
 export type CustomCursorGridSize = 8 | 16
@@ -409,6 +459,10 @@ export interface AppSettings {
   preferredSelectType?: SelectSubTool
   /** True only when the user explicitly chose `preferredSelectType` (prevents legacy implicit `'rect'` defaults from overriding `'wand'`). */
   preferredSelectTypeCustomized?: boolean
+  /** PC Workspace dockable / floating panel layout (Layers & Live Artwork Preview) */
+  pcWorkspace?: PcWorkspaceLayout
+  /** Customizable PC keyboard shortcuts (`actionId -> combo string`) */
+  keyboardShortcuts?: KeyboardShortcutMap
 }
 
 export interface FloatingShapeState {
@@ -483,6 +537,8 @@ export interface ToolSettings {
   gradientType: GradientType
   gradientFixedRatio: boolean
   gradientSteps: GradientSteps
+  /** When `true`, limits gradient to the contiguous same-color region at start point; default `false` so gradients paint over existing pixels and stack cleanly! */
+  gradientContiguous?: boolean
 
   lineType: LineSubTool
   lineSize: number

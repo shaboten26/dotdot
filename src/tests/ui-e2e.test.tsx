@@ -128,19 +128,29 @@ describe('Full React UI Workflow Integration Tests', () => {
     })
     fireEvent.click(redoBtn)
 
-    // 6. Dedicated Layers Tab (1-frame still artwork reuses original LayerPanelContent; no duplicate layer button in Tool tab!)
+    // 6. Dedicated Layers Tab (on mobile `<900px` lower tab is shown; on desktop `>=900px` right-docked PC Layers panel is already visible!)
     expect(screen.queryByTestId('open-layers-btn')).toBeNull()
-    fireEvent.click(screen.getByTestId('workspace-tab-layers'))
+    const lowerLayersTab = screen.queryByTestId('workspace-tab-layers')
+    if (lowerLayersTab) {
+      fireEvent.click(lowerLayersTab)
+    }
     fireEvent.click(await screen.findByTestId('add-layer-btn'))
     await waitFor(() => {
-      expect(screen.getByTestId('workspace-tab-layers').textContent).toContain('2')
+      if (lowerLayersTab) {
+        expect(screen.getByTestId('workspace-tab-layers').textContent).toContain('2')
+      } else {
+        expect(screen.getByTestId('pc-layers-panel').textContent).toContain('2')
+      }
     })
     const moreButtons = screen.getAllByLabelText('その他の操作')
     fireEvent.click(moreButtons[0]!)
     const clipCheck = await screen.findByTestId('toggle-clipping-btn')
     fireEvent.click(clipCheck)
     expect(clipCheck.getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(screen.getByTestId('workspace-tab-tools'))
+    const lowerToolsTab = screen.queryByTestId('workspace-tab-tools')
+    if (lowerToolsTab) {
+      fireEvent.click(lowerToolsTab)
+    }
 
     // 7. Palette Sheet: Edit HEX directly
     fireEvent.click(screen.getByTestId('open-palette-btn'))

@@ -1073,7 +1073,12 @@ describe('v2.5.0+ UI Integration: Stamp Withdrawal, Indexed Palette Safe Deletio
         arc: () => {},
         setLineDash: () => {},
         putImageData: (img: ImageData) => {
-          if (c.width === 8 && c.height === 8 && img.data.length === 8 * 8 * 4) {
+          if (
+            c.dataset.role === 'viewport-composited-offscreen' &&
+            c.width === 8 &&
+            c.height === 8 &&
+            img.data.length === 8 * 8 * 4
+          ) {
             lastMainImageData = new Uint8ClampedArray(img.data)
           }
         },

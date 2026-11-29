@@ -13,12 +13,16 @@ import {
   type DarkThemeVariantId,
   type FrameMeta,
   type GalleryTileSize,
+  type KeyboardShortcutMap,
   type LayerPixelRecord,
   type LayerRuntime,
   type LanguageCode,
   type LightThemeVariantId,
   type MigrationStateRecord,
   type PaletteData,
+  type PcPanelMode,
+  type PcPreviewScale,
+  type PcWorkspaceLayout,
   type ProjectHistoryRecord,
   type ProjectPalette,
   type ProjectRecord,
@@ -47,6 +51,10 @@ import {
   pruneUnreferencedCelBuffers,
   type TimelineState,
 } from '../engine/animation'
+import {
+  DEFAULT_KEYBOARD_SHORTCUTS,
+  normalizeKeyboardShortcuts,
+} from '../utils/keyboardShortcuts'
 import {
   convertLegacyProjectDataToIndexed,
   isProjectAlreadyIndexed,
@@ -413,6 +421,106 @@ export function detectPreferredLanguage(
   return 'en'
 }
 
+export const DEFAULT_PC_WORKSPACE_LAYOUT: PcWorkspaceLayout = {
+  layersPanel: {
+    mode: 'dock-right',
+    floatX: 24,
+    floatY: 56,
+    width: 280,
+  },
+  previewPanel: {
+    mode: 'hidden',
+    floatX: 24,
+    floatY: 24,
+    width: 232,
+    scale: 'fit',
+  },
+}
+
+const VALID_PC_PANEL_MODES: ReadonlyArray<PcPanelMode> = [
+  'hidden',
+  'dock-right',
+  'dock-left',
+  'floating',
+]
+
+const VALID_PC_PREVIEW_SCALES: ReadonlyArray<PcPreviewScale> = [
+  'fit',
+  '1x',
+  '2x',
+  '4x',
+]
+
+export function normalizePcWorkspaceLayout(
+  raw?: Partial<PcWorkspaceLayout> | null
+): PcWorkspaceLayout {
+  const clampCoord = (v: unknown, fallback: number) =>
+    typeof v === 'number' && Number.isFinite(v)
+      ? Math.max(0, Math.min(2400, Math.round(v)))
+      : fallback
+
+  const clampWidth = (v: unknown, fallback: number, min = 180, max = 440) =>
+    typeof v === 'number' && Number.isFinite(v)
+      ? Math.max(min, Math.min(max, Math.round(v)))
+      : fallback
+
+  const rawLayers = raw?.layersPanel
+  const rawPreview = raw?.previewPanel
+
+  const layersMode: PcPanelMode =
+    rawLayers?.mode && VALID_PC_PANEL_MODES.includes(rawLayers.mode)
+      ? rawLayers.mode
+      : DEFAULT_PC_WORKSPACE_LAYOUT.layersPanel.mode
+
+  const previewMode: PcPanelMode =
+    rawPreview?.mode && VALID_PC_PANEL_MODES.includes(rawPreview.mode)
+      ? rawPreview.mode
+      : DEFAULT_PC_WORKSPACE_LAYOUT.previewPanel.mode
+
+  const previewScale: PcPreviewScale =
+    rawPreview?.scale && VALID_PC_PREVIEW_SCALES.includes(rawPreview.scale)
+      ? rawPreview.scale
+      : DEFAULT_PC_WORKSPACE_LAYOUT.previewPanel.scale
+
+  return {
+    layersPanel: {
+      mode: layersMode,
+      floatX: clampCoord(
+        rawLayers?.floatX,
+        DEFAULT_PC_WORKSPACE_LAYOUT.layersPanel.floatX
+      ),
+      floatY: clampCoord(
+        rawLayers?.floatY,
+        DEFAULT_PC_WORKSPACE_LAYOUT.layersPanel.floatY
+      ),
+      width: clampWidth(
+        rawLayers?.width,
+        DEFAULT_PC_WORKSPACE_LAYOUT.layersPanel.width,
+        216,
+        420
+      ),
+    },
+    previewPanel: {
+      mode: previewMode,
+      floatX: clampCoord(
+        rawPreview?.floatX,
+        DEFAULT_PC_WORKSPACE_LAYOUT.previewPanel.floatX
+      ),
+      floatY: clampCoord(
+        rawPreview?.floatY,
+        DEFAULT_PC_WORKSPACE_LAYOUT.previewPanel.floatY
+      ),
+      width: clampWidth(
+        rawPreview?.width,
+        DEFAULT_PC_WORKSPACE_LAYOUT.previewPanel.width,
+        180,
+        400
+      ),
+      scale: previewScale,
+    },
+  }
+}
+
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   id: 'app-settings',
   theme: 'system',
@@ -448,6 +556,11 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultSpriteSheetPadding: 0,
   preferredSelectType: 'wand',
   preferredSelectTypeCustomized: false,
+  pcWorkspace: {
+    layersPanel: { ...DEFAULT_PC_WORKSPACE_LAYOUT.layersPanel },
+    previewPanel: { ...DEFAULT_PC_WORKSPACE_LAYOUT.previewPanel },
+  },
+  keyboardShortcuts: { ...DEFAULT_KEYBOARD_SHORTCUTS },
 }
 
 export function normalizeCustomCursors(
@@ -740,6 +853,10 @@ export function normalizeAppSettings(raw?: Partial<AppSettings> | null): AppSett
     defaultSpriteSheetPadding,
     preferredSelectType,
     preferredSelectTypeCustomized,
+    pcWorkspace: normalizePcWorkspaceLayout(raw?.pcWorkspace),
+    keyboardShortcuts: normalizeKeyboardShortcuts(
+      raw?.keyboardShortcuts as Partial<KeyboardShortcutMap> | undefined
+    ),
   }
 }
 

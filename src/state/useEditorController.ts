@@ -185,6 +185,7 @@ export const DEFAULT_TOOL_SETTINGS: ToolSettings = {
   gradientType: 'linear',
   gradientFixedRatio: false,
   gradientSteps: 4,
+  gradientContiguous: false,
 
   lineType: 'line',
   lineSize: 1,
@@ -1236,6 +1237,7 @@ export function useEditorController(options: UseEditorOptions) {
         endY: cursor.y,
         colorIndex: activePixelIndex,
         connectivity: toolSettings.fillConnectivity,
+        contiguous: Boolean(toolSettings.gradientContiguous),
         gradientType: toolSettings.gradientType,
         fixedRatio: toolSettings.gradientFixedRatio,
         steps: toolSettings.gradientSteps,
@@ -1769,6 +1771,7 @@ export function useEditorController(options: UseEditorOptions) {
               endY: pt.y,
               colorIndex: activePixelIndex,
               connectivity: toolSettings.fillConnectivity,
+              contiguous: Boolean(toolSettings.gradientContiguous),
               gradientType: toolSettings.gradientType,
               fixedRatio: toolSettings.gradientFixedRatio,
               steps: toolSettings.gradientSteps,

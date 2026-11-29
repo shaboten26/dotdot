@@ -1139,6 +1139,15 @@ export function ToolDetailPopover({
                       testId="gradient-steps-select"
                     />
                   </div>
+
+                  <PixelCheckbox
+                    checked={Boolean(settings.gradientContiguous)}
+                    onChange={(next) =>
+                      onChange({ gradientContiguous: next })
+                    }
+                    label={t('gradientContiguousLabel')}
+                    testId="gradient-contiguous-checkbox"
+                  />
                 </div>
               )}
             </div>

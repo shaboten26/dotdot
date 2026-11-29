@@ -2,11 +2,16 @@ import { useEffect, useMemo } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type {
   CursorDisplaySize,
+  PcPanelMode,
   SeamlessWrapMode,
   SymmetryMode,
   TilePreviewGrid,
 } from '../../types'
-import { MAX_CURSOR_SPEED, MIN_CURSOR_SPEED } from '../../db/database'
+import {
+  MAX_CURSOR_SPEED,
+  MIN_CURSOR_SPEED,
+  normalizePcWorkspaceLayout,
+} from '../../db/database'
 import { useApp } from '../../state/AppContext'
 import { useI18n } from '../../i18n/I18nContext'
 import { PixelIcon } from '../common/PixelIcon'
@@ -27,6 +32,7 @@ interface GlobalEditorSettingsModalProps {
   onChangeTilePreviewGrid?: (grid: TilePreviewGrid) => void
   seamlessWrapMode?: SeamlessWrapMode
   onChangeSeamlessWrapMode?: (mode: SeamlessWrapMode) => void
+  onOpenKeyboardShortcuts?: () => void
 }
 
 /**
@@ -52,9 +58,27 @@ export function GlobalEditorSettingsModal({
   onChangeTilePreviewGrid,
   seamlessWrapMode = 'none',
   onChangeSeamlessWrapMode,
+  onOpenKeyboardShortcuts,
 }: GlobalEditorSettingsModalProps) {
   const { settings, updateSettings, reducedMotion } = useApp()
   const { t } = useI18n()
+  const pcWorkspace = normalizePcWorkspaceLayout(settings.pcWorkspace)
+
+  const setPcPanelMode = (
+    panel: 'layersPanel' | 'previewPanel',
+    mode: PcPanelMode
+  ) => {
+    const current = normalizePcWorkspaceLayout(settings.pcWorkspace)
+    void updateSettings({
+      pcWorkspace: {
+        ...current,
+        [panel]: {
+          ...current[panel],
+          mode,
+        },
+      },
+    })
+  }
 
   useEffect(() => {
     if (!open) return
@@ -499,6 +523,103 @@ export function GlobalEditorSettingsModal({
                 <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                   {t('eyedropperDoubleTapDesc')}
                 </p>
+              </section>
+
+              {/* 5. PC Workspace Panel Placement (Layers & Live Preview) + Keyboard Shortcuts */}
+              <section
+                className="pixel-card p-3 space-y-2.5"
+                data-testid="global-pc-workspace-section"
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+                  <PixelIcon
+                    name="layers"
+                    size={13}
+                    className="text-[var(--accent-teal)]"
+                  />
+                  <span>{t('sectionPcWorkspace')}</span>
+                </div>
+
+                {/* Layers Panel Placement */}
+                <div className="space-y-1">
+                  <div className="text-[11px] font-bold text-[var(--text-secondary)]">
+                    {t('pcLayersBtnLabel')}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: 'dock-right', label: t('pcModeDockRightLabel') },
+                        { id: 'dock-left', label: t('pcModeDockLeftLabel') },
+                        { id: 'floating', label: t('pcModeFloatingLabel') },
+                        { id: 'hidden', label: t('pcModeHiddenLabel') },
+                      ] as ReadonlyArray<{ id: PcPanelMode; label: string }>
+                    ).map((opt) => {
+                      const active = pcWorkspace.layersPanel.mode === opt.id
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPcPanelMode('layersPanel', opt.id)}
+                          aria-pressed={active}
+                          className={`min-h-[32px] px-1.5 text-[11px] font-bold ${
+                            active ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
+                          }`}
+                          data-testid={`global-pc-layers-${opt.id}`}
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Live Preview Panel Placement */}
+                <div className="space-y-1">
+                  <div className="text-[11px] font-bold text-[var(--text-secondary)]">
+                    {t('pcPreviewBtnLabel')}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: 'floating', label: t('pcModeFloatingLabel') },
+                        { id: 'dock-right', label: t('pcModeDockRightLabel') },
+                        { id: 'dock-left', label: t('pcModeDockLeftLabel') },
+                        { id: 'hidden', label: t('pcModeHiddenLabel') },
+                      ] as ReadonlyArray<{ id: PcPanelMode; label: string }>
+                    ).map((opt) => {
+                      const active = pcWorkspace.previewPanel.mode === opt.id
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPcPanelMode('previewPanel', opt.id)}
+                          aria-pressed={active}
+                          className={`min-h-[32px] px-1.5 text-[11px] font-bold ${
+                            active ? 'pixel-btn pixel-btn-teal' : 'pixel-btn'
+                          }`}
+                          data-testid={`global-pc-preview-${opt.id}`}
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  {t('pcWorkspaceHint')}
+                </p>
+
+                {onOpenKeyboardShortcuts && (
+                  <button
+                    type="button"
+                    onClick={onOpenKeyboardShortcuts}
+                    className="w-full min-h-[38px] px-3 pixel-btn pixel-btn-active text-xs font-bold flex items-center justify-center gap-2"
+                    data-testid="global-open-shortcuts-btn"
+                  >
+                    <PixelIcon name="edit" size={14} />
+                    <span>{t('sectionKeyboardShortcuts')}</span>
+                  </button>
+                )}
               </section>
             </div>
           </motion.div>

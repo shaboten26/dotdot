@@ -728,7 +728,9 @@ export function InteractiveViewport({
 
     if (compositedBuffer && compositedBuffer.length === width * height * 4) {
       if (!offscreenCanvasRef.current) {
-        offscreenCanvasRef.current = document.createElement('canvas')
+        const created = document.createElement('canvas')
+        created.dataset.role = 'viewport-composited-offscreen'
+        offscreenCanvasRef.current = created
       }
       const off = offscreenCanvasRef.current
       if (off.width !== width || off.height !== height) {

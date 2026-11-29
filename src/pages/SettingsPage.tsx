@@ -6,6 +6,7 @@ import type {
   LanguageCode,
   LightThemeVariantId,
   PaletteData,
+  PcPanelMode,
   ProjectRecord,
   SeamlessWrapMode,
   SymmetryMode,
@@ -18,6 +19,7 @@ import {
   getStorageStatus,
   MAX_CURSOR_SPEED,
   MIN_CURSOR_SPEED,
+  normalizePcWorkspaceLayout,
   requestStoragePersistence,
   resetAllAppData,
   UI_SIZE_PRESETS,
@@ -49,6 +51,7 @@ import { PixelSelect } from '../components/common/PixelSelect'
 import { PixelSlider } from '../components/common/PixelSlider'
 import { PixelThumbnail } from '../components/common/PixelThumbnail'
 import { PaletteSheet } from '../components/editor/PaletteSheet'
+import { KeyboardShortcutsEditor } from '../components/editor/KeyboardShortcutsModal'
 import { LospecImportModal } from '../components/common/LospecImportModal'
 import {
   LegalDocsModal,
@@ -138,6 +141,7 @@ export function SettingsPage() {
   const [confirmResetOpen, setConfirmResetOpen] = useState(false)
   const [lospecLibOpen, setLospecLibOpen] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [legalTab, setLegalTab] = useState<LegalDocTab | null>(null)
   const [compareProject, setCompareProject] = useState<ProjectRecord | null>(null)
 
@@ -888,6 +892,140 @@ export function SettingsPage() {
               <span className="font-bold text-[var(--accent-teal)]">
                 {t('autoSaveActive')}
               </span>
+            </div>
+          </section>
+
+          {/* 3a. PC Workspace Layout (Layers & Live Preview Dock / Floating) & Keyboard Shortcuts */}
+          <section
+            className="pixel-card p-4 space-y-3.5"
+            data-testid="settings-pc-workspace-section"
+          >
+            <SectionTitle icon="layers" title={t('sectionPcWorkspace')} />
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {t('pcWorkspaceHint')}
+            </p>
+
+            {(() => {
+              const pcWs = normalizePcWorkspaceLayout(settings.pcWorkspace)
+              const setPanelMode = (
+                panel: 'layersPanel' | 'previewPanel',
+                mode: PcPanelMode
+              ) => {
+                void updateSettings({
+                  pcWorkspace: {
+                    ...pcWs,
+                    [panel]: {
+                      ...pcWs[panel],
+                      mode,
+                    },
+                  },
+                })
+              }
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+                      <PixelIcon name="layers" size={14} />
+                      <span>{t('pcLayersBtnLabel')}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { id: 'dock-right', label: t('pcModeDockRightLabel') },
+                          { id: 'dock-left', label: t('pcModeDockLeftLabel') },
+                          { id: 'floating', label: t('pcModeFloatingLabel') },
+                          { id: 'hidden', label: t('pcModeHiddenLabel') },
+                        ] as ReadonlyArray<{ id: PcPanelMode; label: string }>
+                      ).map((opt) => {
+                        const active = pcWs.layersPanel.mode === opt.id
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setPanelMode('layersPanel', opt.id)}
+                            aria-pressed={active}
+                            className={`min-h-[34px] px-2 text-xs font-bold ${
+                              active ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
+                            }`}
+                            data-testid={`settings-pc-layers-${opt.id}`}
+                          >
+                            {opt.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+                      <PixelIcon name="eye" size={14} />
+                      <span>{t('pcPreviewBtnLabel')}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { id: 'floating', label: t('pcModeFloatingLabel') },
+                          { id: 'dock-right', label: t('pcModeDockRightLabel') },
+                          { id: 'dock-left', label: t('pcModeDockLeftLabel') },
+                          { id: 'hidden', label: t('pcModeHiddenLabel') },
+                        ] as ReadonlyArray<{ id: PcPanelMode; label: string }>
+                      ).map((opt) => {
+                        const active = pcWs.previewPanel.mode === opt.id
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setPanelMode('previewPanel', opt.id)}
+                            aria-pressed={active}
+                            className={`min-h-[34px] px-2 text-xs font-bold ${
+                              active ? 'pixel-btn pixel-btn-teal' : 'pixel-btn'
+                            }`}
+                            data-testid={`settings-pc-preview-${opt.id}`}
+                          >
+                            {opt.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )
+            })()}
+
+            {/* Collapsible PC Keyboard Shortcuts Customizer */}
+            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+                  <PixelIcon
+                    name="edit"
+                    size={14}
+                    className="text-[var(--accent-primary)]"
+                  />
+                  <span>{t('sectionKeyboardShortcuts')}</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShortcutsOpen((v) => !v)}
+                  aria-expanded={shortcutsOpen}
+                  className={`min-h-[34px] px-3 text-xs font-bold flex items-center gap-1 ${
+                    shortcutsOpen ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
+                  }`}
+                  data-testid="settings-toggle-shortcuts-btn"
+                >
+                  <PixelIcon
+                    name={shortcutsOpen ? 'arrowUp' : 'arrowDown'}
+                    size={12}
+                  />
+                  <span>
+                    {shortcutsOpen
+                      ? t('advancedCloseBtn')
+                      : t('advancedOpenBtn')}
+                  </span>
+                </button>
+              </div>
+
+              {shortcutsOpen && <KeyboardShortcutsEditor />}
             </div>
           </section>
 
