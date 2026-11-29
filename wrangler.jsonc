@@ -23,5 +23,15 @@
       "new_sqlite_classes": ["RtcSignalingRoom"]
     }
   ],
-  "previews": {},
+  "previews": {
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "RTC_SIGNALING",
+          "class_name": "RtcSignalingRoom"
+        }
+      ]
+    }
+  }
 }
+

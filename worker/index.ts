@@ -7,7 +7,7 @@ export interface Env {
   ASSETS: {
     fetch(request: Request): Promise<Response>
   }
-  RTC_SIGNALING: DurableObjectNamespace<RtcSignalingRoom>
+  RTC_SIGNALING?: DurableObjectNamespace<RtcSignalingRoom>
 }
 
 export default {
@@ -18,7 +18,7 @@ export default {
       return Response.json({
         ok: true,
         runtime: 'cloudflare-workers',
-        webrtcSignaling: true,
+        webrtcSignaling: Boolean(env.RTC_SIGNALING),
       })
     }
 
@@ -26,6 +26,15 @@ export default {
     // Path: `/api/rtc/room/:roomId`
     const roomMatch = /^\/api\/rtc\/room\/([^/]+)$/.exec(url.pathname)
     if (roomMatch) {
+      if (!env.RTC_SIGNALING) {
+        return Response.json(
+          {
+            error:
+              'RTC_SIGNALING Durable Object binding is missing (check wrangler.jsonc durable_objects / previews.durable_objects)',
+          },
+          { status: 503 }
+        )
+      }
       const roomId = decodeURIComponent(roomMatch[1] ?? '')
       if (!isValidRoomId(roomId)) {
         return Response.json(
