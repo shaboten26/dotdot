@@ -41,6 +41,7 @@ import {
   type UnifiedExportMode,
 } from '../components/editor/UnifiedExportModal'
 import { ExportAsepriteModal } from '../components/common/AsepriteModals'
+import { WebRtcShareModal } from '../components/common/WebRtcShareModal'
 import {
   detectInitialInputModality,
   type InputModality,
@@ -84,6 +85,7 @@ export function EditorPage() {
   const [exportAseOpen, setExportAseOpen] = useState(false)
   const [globalSettingsOpen, setGlobalSettingsOpen] = useState(false)
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false)
+  const [webrtcShareOpen, setWebrtcShareOpen] = useState(false)
   const [previewFlipX, setPreviewFlipX] = useState(false)
   const [previewFlipY, setPreviewFlipY] = useState(false)
   const [workspaceTab, setWorkspaceTab] = useState<'tools' | 'frames'>('tools')
@@ -258,7 +260,8 @@ export function EditorPage() {
         exportSpriteOpen ||
         exportAseOpen ||
         globalSettingsOpen ||
-        shortcutsModalOpen
+        shortcutsModalOpen ||
+        webrtcShareOpen
       ) {
         return
       }
@@ -710,6 +713,19 @@ export function EditorPage() {
                   >
                     <PixelIcon name="aseprite" size={16} />
                     <span>{t('exportAseprite')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false)
+                      setWebrtcShareOpen(true)
+                    }}
+                    className="w-full min-h-[42px] px-3 pixel-btn pixel-btn-teal flex items-center gap-2 text-xs font-bold text-left"
+                    data-testid="editor-webrtc-share-btn"
+                  >
+                    <PixelIcon name="qr" size={16} />
+                    <span>{t('rtcShareArtworkBtn')}</span>
                   </button>
 
                   <button
@@ -1793,11 +1809,25 @@ export function EditorPage() {
             setGlobalSettingsOpen(false)
             setShortcutsModalOpen(true)
           }}
+          onOpenWebRtcShare={() => {
+            setGlobalSettingsOpen(false)
+            setWebrtcShareOpen(true)
+          }}
         />
 
         <KeyboardShortcutsModal
           open={shortcutsModalOpen}
           onClose={() => setShortcutsModalOpen(false)}
+        />
+
+        <WebRtcShareModal
+          open={webrtcShareOpen}
+          onClose={() => setWebrtcShareOpen(false)}
+          role="sender"
+          projectId={editor.project.id}
+          projectName={editor.project.name}
+          thumbnailPng={editor.project.thumbnailPng}
+          onBeforeExport={editor.flushPendingSave}
         />
 
         <ExportSpriteSheetModal
