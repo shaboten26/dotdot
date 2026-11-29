@@ -271,7 +271,7 @@ function decodeSnapshot(
   }
 }
 
-function encodeHistoryStack(stack: SerializedHistoryEntry[]): Uint8Array {
+export function encodeHistoryStack(stack: SerializedHistoryEntry[]): Uint8Array {
   const encoded: EncodedHistoryEntryJson[] = stack.map((e) => ({
     id: e.id,
     label: e.label,
@@ -334,7 +334,7 @@ function encodeHistoryStack(stack: SerializedHistoryEntry[]): Uint8Array {
   return strToU8(JSON.stringify(encoded))
 }
 
-function decodeHistoryStack(
+export function decodeHistoryStack(
   raw: Uint8Array,
   bytesPerPixel: 1 | 4
 ): SerializedHistoryEntry[] {

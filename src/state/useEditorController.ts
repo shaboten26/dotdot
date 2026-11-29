@@ -619,6 +619,18 @@ export function useEditorController(options: UseEditorOptions) {
     [onQuotaTrimmed, onSaveError, onSaved]
   )
 
+  const flushPendingSave = useCallback(async () => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    if (pendingSaveFnRef.current) {
+      const fn = pendingSaveFnRef.current
+      pendingSaveFnRef.current = null
+      await fn()
+    }
+  }, [])
+
   const effectiveWorldSelection = useMemo((): WorldSelectionMask | null => {
     if (hasAnySelectedWorldPixel(worldSelection)) {
       return worldSelection
@@ -5034,5 +5046,6 @@ export function useEditorController(options: UseEditorOptions) {
     onionPrevBuffer,
     onionNextBuffer,
     loadEstimate,
+    flushPendingSave,
   }
 }

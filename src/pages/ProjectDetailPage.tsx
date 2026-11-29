@@ -23,6 +23,7 @@ import { PixelIcon, PixelLoadingIndicator } from '../components/common/PixelIcon
 import { UnifiedExportModal } from '../components/editor/UnifiedExportModal'
 import { ExportSpriteSheetModal } from '../components/editor/ExportSpriteSheetModal'
 import { ExportAsepriteModal } from '../components/common/AsepriteModals'
+import { WebRtcShareModal } from '../components/common/WebRtcShareModal'
 import { sortProjectsByGalleryMode } from '../utils/gallerySort'
 import {
   useViewTransitionNavigate,
@@ -65,6 +66,7 @@ export function ProjectDetailPage() {
   const [exportOpen, setExportOpen] = useState(false)
   const [exportSpriteOpen, setExportSpriteOpen] = useState(false)
   const [exportAseOpen, setExportAseOpen] = useState(false)
+  const [webrtcShareOpen, setWebrtcShareOpen] = useState(false)
   const [animStepIdx, setAnimStepIdx] = useState(0)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [swipeDir, setSwipeDir] = useState<-1 | 0 | 1>(0)
@@ -761,6 +763,16 @@ export function ProjectDetailPage() {
                 <span className="truncate">{t('exportAseprite')}</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setWebrtcShareOpen(true)}
+              className="w-full min-h-[44px] px-3 pixel-btn text-xs sm:text-sm font-bold flex items-center justify-center gap-2"
+              data-testid="detail-webrtc-share-btn"
+            >
+              <PixelIcon name="qr" size={15} />
+              <span>{t('rtcShareArtworkBtn')}</span>
+            </button>
           </div>
 
           {/* Metadata Card */}
@@ -913,6 +925,15 @@ export function ProjectDetailPage() {
             />
           </>
         )}
+
+        <WebRtcShareModal
+          open={webrtcShareOpen}
+          onClose={() => setWebrtcShareOpen(false)}
+          role="sender"
+          projectId={activeProject.id}
+          projectName={activeProject.name}
+          thumbnailPng={previewPngBytes ?? activeProject.thumbnailPng}
+        />
 
         <ConfirmDialog
           open={confirmDeleteOpen}

@@ -1,4 +1,5 @@
-import { ViewTransition, useMemo, useRef, useState } from 'react'
+import { ViewTransition, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
 import type { AppSettings, GalleryTileSize, ProjectRecord } from '../types'
 import { createNewProject, db } from '../db/database'
@@ -9,6 +10,9 @@ import { useI18n } from '../i18n/I18nContext'
 import { Modal } from '../components/common/Modal'
 import { UnifiedImportModal } from '../components/common/UnifiedImportModal'
 import { CameraCaptureModal } from '../components/common/CameraCaptureModal'
+import { WebRtcShareModal } from '../components/common/WebRtcShareModal'
+import { WebRtcSyncModal } from '../components/common/WebRtcSyncModal'
+import { parseRtcInviteInput } from '../webrtc/peerSession'
 import {
   PixelEmptyCanvasArt,
   PixelIcon,
@@ -58,10 +62,18 @@ export function GalleryPage() {
   } = useApp()
   const { t } = useI18n()
   const vtNavigate = useViewTransitionNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const [newModalOpen, setNewModalOpen] = useState(false)
   const [importModalOpen, setImportModalOpen] = useState(false)
   const [cameraCaptureOpen, setCameraCaptureOpen] = useState(false)
+  const [webrtcSyncOpen, setWebrtcSyncOpen] = useState(false)
+  const [webrtcSyncJoinRoomId, setWebrtcSyncJoinRoomId] = useState<string | null>(
+    null
+  )
+  const [webrtcReceiveRoomId, setWebrtcReceiveRoomId] = useState<string | null>(
+    null
+  )
   const [newName, setNewName] = useState('')
   const [newW, setNewW] = useState(32)
   const [newH, setNewH] = useState(32)
@@ -70,6 +82,30 @@ export function GalleryPage() {
   )
   const [reorderMode, setReorderMode] = useState(false)
   const gridContainerRef = useRef<HTMLDivElement | null>(null)
+
+  // Auto-open WebRTC Receiver or Sync Session when visiting an invite URL (`/?rtc=<roomId>&mode=share|sync`)
+  useEffect(() => {
+    const rtcParam = searchParams.get('rtc')
+    if (!rtcParam) return
+    const modeParam = searchParams.get('mode')
+    const parsed = parseRtcInviteInput(
+      `?rtc=${encodeURIComponent(rtcParam)}&mode=${encodeURIComponent(
+        modeParam ?? 'sync'
+      )}`
+    )
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('rtc')
+    nextParams.delete('mode')
+    setSearchParams(nextParams, { replace: true })
+
+    if (!parsed) return
+    if (parsed.mode === 'share') {
+      setWebrtcReceiveRoomId(parsed.roomId)
+    } else {
+      setWebrtcSyncJoinRoomId(parsed.roomId)
+      setWebrtcSyncOpen(true)
+    }
+  }, [searchParams, setSearchParams])
 
   const sortedProjects = useMemo(
     (): ProjectRecord[] =>
@@ -289,6 +325,20 @@ export function GalleryPage() {
               <span className="hidden sm:inline whitespace-nowrap">{t('importArtworkBtn')}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                setWebrtcSyncJoinRoomId(null)
+                setWebrtcSyncOpen(true)
+              }}
+              title={t('rtcDeviceSyncBtn')}
+              className="pixel-btn min-h-[44px] min-w-[40px] sm:min-w-[44px] px-2 sm:px-2.5 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+              data-testid="gallery-webrtc-sync-btn"
+            >
+              <PixelIcon name="devices" size={16} />
+              <span className="hidden lg:inline whitespace-nowrap">{t('rtcDeviceSyncBtn')}</span>
+            </button>
+
             <VTButtonLink
               to="/settings"
               title={t('navSettings')}
@@ -423,6 +473,19 @@ export function GalleryPage() {
               >
                 <PixelIcon name="pen" size={18} />
                 <span>{t('newArtwork')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setWebrtcSyncJoinRoomId(null)
+                  setWebrtcSyncOpen(true)
+                }}
+                className="w-full min-h-[42px] pixel-btn text-xs font-bold flex items-center justify-center gap-1.5"
+                data-testid="empty-webrtc-sync-btn"
+              >
+                <PixelIcon name="devices" size={15} />
+                <span>{t('rtcDeviceSyncBtn')}</span>
               </button>
             </div>
           </main>
@@ -847,6 +910,30 @@ export function GalleryPage() {
             vtNavigate(`/editor/${proj.id}`)
           }}
           onError={(msg) => showToast(msg, 'error')}
+        />
+
+        <WebRtcSyncModal
+          open={webrtcSyncOpen}
+          onClose={() => {
+            setWebrtcSyncOpen(false)
+            setWebrtcSyncJoinRoomId(null)
+          }}
+          initialJoinRoomId={webrtcSyncJoinRoomId}
+          onOpenProject={(pid) => {
+            void updateSettings({ activeProjectId: pid })
+            vtNavigate(`/project/${pid}`)
+          }}
+        />
+
+        <WebRtcShareModal
+          open={Boolean(webrtcReceiveRoomId)}
+          onClose={() => setWebrtcReceiveRoomId(null)}
+          role="receiver"
+          initialRoomId={webrtcReceiveRoomId ?? undefined}
+          onOpenReceivedProject={(proj) => {
+            void updateSettings({ activeProjectId: proj.id })
+            vtNavigate(`/project/${proj.id}`)
+          }}
         />
       </div>
     </ViewTransition>

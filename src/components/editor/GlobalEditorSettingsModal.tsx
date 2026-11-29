@@ -33,6 +33,7 @@ interface GlobalEditorSettingsModalProps {
   seamlessWrapMode?: SeamlessWrapMode
   onChangeSeamlessWrapMode?: (mode: SeamlessWrapMode) => void
   onOpenKeyboardShortcuts?: () => void
+  onOpenWebRtcShare?: () => void
 }
 
 /**
@@ -59,6 +60,7 @@ export function GlobalEditorSettingsModal({
   seamlessWrapMode = 'none',
   onChangeSeamlessWrapMode,
   onOpenKeyboardShortcuts,
+  onOpenWebRtcShare,
 }: GlobalEditorSettingsModalProps) {
   const { settings, updateSettings, reducedMotion } = useApp()
   const { t } = useI18n()
@@ -618,6 +620,18 @@ export function GlobalEditorSettingsModal({
                   >
                     <PixelIcon name="edit" size={14} />
                     <span>{t('sectionKeyboardShortcuts')}</span>
+                  </button>
+                )}
+
+                {onOpenWebRtcShare && (
+                  <button
+                    type="button"
+                    onClick={onOpenWebRtcShare}
+                    className="w-full min-h-[38px] px-3 pixel-btn pixel-btn-teal text-xs font-bold flex items-center justify-center gap-2"
+                    data-testid="global-open-webrtc-share-btn"
+                  >
+                    <PixelIcon name="qr" size={14} />
+                    <span>{t('rtcShareArtworkBtn')}</span>
                   </button>
                 )}
               </section>
