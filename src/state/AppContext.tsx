@@ -103,9 +103,20 @@ const AppContext = createContext<AppContextValue | null>(null)
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false)
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS)
+  const [settings, setSettingsState] = useState<AppSettings>(DEFAULT_APP_SETTINGS)
   const settingsRef = useRef<AppSettings>(DEFAULT_APP_SETTINGS)
-  settingsRef.current = settings
+  const setSettings = useCallback((nextOrFn: AppSettings | ((prev: AppSettings) => AppSettings)) => {
+    if (typeof nextOrFn === 'function') {
+      setSettingsState((prev) => {
+        const computed = nextOrFn(prev)
+        settingsRef.current = computed
+        return computed
+      })
+    } else {
+      settingsRef.current = nextOrFn
+      setSettingsState(nextOrFn)
+    }
+  }, [])
   const [palettes, setPalettes] = useState<PaletteData[]>([])
   const [projects, setProjects] = useState<ProjectRecord[]>([])
   const [migrationProgress, setMigrationProgress] =
@@ -269,7 +280,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setMigrationProgress(null)
     setMigrationSummary(init.migrationSummary)
     setSettings(init.settings)
-    settingsRef.current = init.settings
     setPalettes(init.palettes)
     const projs = await db.projects.orderBy('order').toArray()
     if (!mountedRef.current) return
@@ -306,7 +316,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: 'app-settings',
     })
     settingsRef.current = next
-    setSettings(next)
+    setSettingsState(next)
     await db.settings.put(next)
   }, [])
 
@@ -321,7 +331,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: 'app-settings',
     })
     settingsRef.current = next
-    setSettings(next)
+    setSettingsState(next)
     await db.settings.put(next)
   }, [])
 

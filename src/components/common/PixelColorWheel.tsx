@@ -4,15 +4,16 @@ import { hsvToRgb } from '../../engine/color'
 /**
  * Smooth High-Precision Color Wheel & Saturation/Value Square Picker
  * - Prioritizes effortless, accurate touch / Apple Pencil / mouse usability over coarse pixelation!
- * - Renders at 220x220 device resolution with smooth continuous Hue Ring (0..360°) and smooth SV Square (0..100%).
+ * - Renders at 280x280 internal resolution and large comfortable display size (`256px..280px`)
+ *   with a thicker continuous Hue Ring (0..360°) and roomy inner SV Square (0..100%).
  * - Generous hit targets and clean circular reticles so dragging along the outer ring or inner SV box never slips.
  */
-export const PIXEL_WHEEL_GRID_SIZE = 220
-const WHEEL_CENTER = PIXEL_WHEEL_GRID_SIZE / 2 // 110
-const RING_OUTER_RADIUS = 106
-const RING_INNER_RADIUS = 80
-const SV_BOX_MIN = 54
-const SV_BOX_MAX = 166 // 112x112 smooth SV square safely inscribed inside inner radius 80!
+export const PIXEL_WHEEL_GRID_SIZE = 280
+const WHEEL_CENTER = PIXEL_WHEEL_GRID_SIZE / 2 // 140
+const RING_OUTER_RADIUS = 136
+const RING_INNER_RADIUS = 102 // 34px thick ring for effortless touch & mouse control!
+const SV_BOX_MIN = 70
+const SV_BOX_MAX = 210 // 140x140 smooth SV square safely inscribed inside inner radius 102!
 
 export type PixelWheelHitRegion = 'ring' | 'sv' | 'outside'
 
@@ -24,16 +25,16 @@ export function classifyWheelPoint(
   const gy = normY * PIXEL_WHEEL_GRID_SIZE
 
   if (
-    gx >= SV_BOX_MIN - 4 &&
-    gx <= SV_BOX_MAX + 4 &&
-    gy >= SV_BOX_MIN - 4 &&
-    gy <= SV_BOX_MAX + 4
+    gx >= SV_BOX_MIN - 5 &&
+    gx <= SV_BOX_MAX + 5 &&
+    gy >= SV_BOX_MIN - 5 &&
+    gy <= SV_BOX_MAX + 5
   ) {
     return 'sv'
   }
 
   const dist = Math.hypot(gx - WHEEL_CENTER, gy - WHEEL_CENTER)
-  if (dist >= RING_INNER_RADIUS - 10 && dist <= RING_OUTER_RADIUS + 12) {
+  if (dist >= RING_INNER_RADIUS - 12 && dist <= RING_OUTER_RADIUS + 14) {
     return 'ring'
   }
   return 'outside'
@@ -203,7 +204,7 @@ export function PixelColorWheel({
       hx,
       hy,
       `rgb(${pureHueRgb.r}, ${pureHueRgb.g}, ${pureHueRgb.b})`,
-      7
+      8.5
     )
 
     // 2. SV Square Handle
@@ -214,7 +215,7 @@ export function PixelColorWheel({
       sx,
       sy,
       `rgb(${activeRgb.r}, ${activeRgb.g}, ${activeRgb.b})`,
-      7
+      8.5
     )
 
     ctx.restore()
@@ -226,8 +227,8 @@ export function PixelColorWheel({
     clientY: number
   ): { normX: number; normY: number } => {
     const rect = el.getBoundingClientRect()
-    const w = rect.width > 0 ? rect.width : 184
-    const h = rect.height > 0 ? rect.height : 184
+    const w = rect.width > 0 ? rect.width : 256
+    const h = rect.height > 0 ? rect.height : 256
     return {
       normX: (clientX - rect.left) / w,
       normY: (clientY - rect.top) / h,
@@ -286,9 +287,9 @@ export function PixelColorWheel({
   }
 
   return (
-    <div className="space-y-2" data-testid={testId}>
-      <div className="flex flex-col sm:flex-row items-center gap-3">
-        <div className="p-2 bg-[var(--bg-panel)] border-2 border-[var(--border-pixel)] shrink-0">
+    <div className="space-y-2.5" data-testid={testId}>
+      <div className="flex flex-col items-center gap-3">
+        <div className="p-2.5 bg-[var(--bg-panel)] border-2 border-[var(--border-pixel)] shrink-0 mx-auto">
           <canvas
             ref={canvasRef}
             width={PIXEL_WHEEL_GRID_SIZE}
@@ -297,13 +298,17 @@ export function PixelColorWheel({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUpOrCancel}
             onPointerCancel={handlePointerUpOrCancel}
-            style={{ touchAction: 'none' }}
-            className="w-44 h-44 sm:w-48 sm:h-48 block cursor-crosshair select-none"
+            style={{
+              touchAction: 'none',
+              width: 'min(264px, calc(100vw - 4.75rem))',
+              height: 'min(264px, calc(100vw - 4.75rem))',
+            }}
+            className="sm:!w-[280px] sm:!h-[280px] block cursor-crosshair select-none"
             data-testid={`${testId}-canvas`}
           />
         </div>
 
-        <div className="flex-1 w-full space-y-1.5 text-xs">
+        <div className="w-full space-y-1.5 text-xs">
           <div className="grid grid-cols-3 gap-1.5">
             <div className="p-1.5 bg-[var(--bg-panel)] border-2 border-[var(--border-pixel)] text-center">
               <div className="text-[10px] text-[var(--text-secondary)]">H</div>
@@ -353,7 +358,7 @@ export function PixelColorWheel({
                   }
                   style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
                   title={`H:${stepHue}°`}
-                  className={`h-5 cursor-pointer ${
+                  className={`h-6 cursor-pointer ${
                     active
                       ? 'border-2 border-[var(--border-strong)] outline-1 outline-[var(--accent-primary)] z-10'
                       : 'border border-[var(--border-pixel)]'
@@ -365,7 +370,7 @@ export function PixelColorWheel({
           </div>
 
           {hintText && (
-            <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+            <p className="text-[11px] leading-relaxed text-[var(--text-secondary)] text-center">
               {hintText}
             </p>
           )}
