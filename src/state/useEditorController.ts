@@ -213,6 +213,95 @@ function normalizeWorldPoint(pt: Point): Point {
   }
 }
 
+function cloneProjectPaletteDeep(pal: ProjectPalette): ProjectPalette {
+  const norm = normalizeProjectPalette(pal)
+  return {
+    ...norm,
+    colors: [...norm.colors],
+    colorTable: norm.colorTable ? [...norm.colorTable] : undefined,
+    displayOrder: norm.displayOrder ? [...norm.displayOrder] : undefined,
+    originalDisplayOrder: norm.originalDisplayOrder
+      ? [...norm.originalDisplayOrder]
+      : undefined,
+  }
+}
+
+function areProjectPalettesEqual(a: ProjectPalette, b: ProjectPalette): boolean {
+  const na = normalizeProjectPalette(a)
+  const nb = normalizeProjectPalette(b)
+  if (
+    na.name !== nb.name ||
+    na.sourcePaletteId !== nb.sourcePaletteId ||
+    na.author !== nb.author ||
+    na.sourceUrl !== nb.sourceUrl ||
+    na.colors.length !== nb.colors.length
+  ) {
+    return false
+  }
+  for (let i = 0; i < na.colors.length; i++) {
+    if (na.colors[i]?.toUpperCase() !== nb.colors[i]?.toUpperCase()) return false
+  }
+  const da = na.displayOrder ?? []
+  const dbOrder = nb.displayOrder ?? []
+  if (da.length !== dbOrder.length) return false
+  for (let i = 0; i < da.length; i++) {
+    if (da[i] !== dbOrder[i]) return false
+  }
+  const ta = na.colorTable ?? []
+  const tb = nb.colorTable ?? []
+  if (ta.length !== tb.length) return false
+  for (let i = 0; i < ta.length; i++) {
+    if ((ta[i] ?? null) !== (tb[i] ?? null)) return false
+  }
+  return true
+}
+
+function computeCelBufferDiffPatches(
+  beforeBuffers: Readonly<Record<string, CelBufferRuntime>>,
+  afterBuffers: Readonly<Record<string, CelBufferRuntime>>,
+  cels: CelMap,
+  fallbackLayerId: string
+): PixelPatch[] {
+  const celToLayerId = new Map<string, string>()
+  for (const [ck, ref] of Object.entries(cels)) {
+    if (ref.kind === 'cel' && !celToLayerId.has(ref.celId)) {
+      const sep = ck.indexOf(':')
+      if (sep > 0) celToLayerId.set(ref.celId, ck.slice(0, sep))
+    }
+  }
+
+  const patches: PixelPatch[] = []
+  const allCelIds = new Set([
+    ...Object.keys(beforeBuffers),
+    ...Object.keys(afterBuffers),
+  ])
+  for (const celId of allCelIds) {
+    const b = beforeBuffers[celId]
+    const a = afterBuffers[celId]
+    if (!b || !a || b.data.length !== a.data.length) continue
+    const changedIndices: number[] = []
+    const beforeBytes: number[] = []
+    const afterBytes: number[] = []
+    for (let p = 0; p < b.data.length; p++) {
+      if (b.data[p] !== a.data[p]) {
+        changedIndices.push(p)
+        beforeBytes.push(b.data[p]!)
+        afterBytes.push(a.data[p]!)
+      }
+    }
+    if (changedIndices.length > 0) {
+      patches.push({
+        layerId: celToLayerId.get(celId) ?? fallbackLayerId,
+        celId,
+        indices: new Uint32Array(changedIndices),
+        before: new Uint8Array(beforeBytes),
+        after: new Uint8Array(afterBytes),
+      })
+    }
+  }
+  return patches
+}
+
 export interface UseEditorOptions {
   projectId: string | null
   historyLimit: number | 'unlimited'
@@ -253,7 +342,11 @@ export function useEditorController(options: UseEditorOptions) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [project, setProject] = useState<ProjectRecord | null>(null)
+  const projectRef = useRef<ProjectRecord | null>(project)
+  projectRef.current = project
   const [layers, setLayers] = useState<LayerRuntime[]>([])
+  const layersRef = useRef<LayerRuntime[]>(layers)
+  layersRef.current = layers
   const [timeline, setTimeline] = useState<TimelineState>(() => ({
     frames: [{ id: 'frame-1', durationMs: DEFAULT_FRAME_DURATION_MS }],
     cels: {},
@@ -280,15 +373,38 @@ export function useEditorController(options: UseEditorOptions) {
   })
 
   const [activeLayerId, setActiveLayerId] = useState<string>('')
+  const activeLayerIdRef = useRef<string>(activeLayerId)
+  activeLayerIdRef.current = activeLayerId
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([])
 
-  const [palette, setPalette] = useState<ProjectPalette>(() =>
+  const [palette, setPaletteState] = useState<ProjectPalette>(() =>
     normalizeProjectPalette({
       name: 'Standard',
       colors: ['#000000', '#FFFFFF'],
     })
   )
-  const [selectedColorIndex, setSelectedColorIndex] = useState<number>(0)
+  const paletteRef = useRef<ProjectPalette>(palette)
+  const setPalette = useCallback((nextPal: ProjectPalette) => {
+    paletteRef.current = nextPal
+    setPaletteState(nextPal)
+  }, [])
+  const [selectedColorIndex, setSelectedColorIndexState] = useState<number>(0)
+  const selectedColorIndexRef = useRef<number>(0)
+  const setSelectedColorIndex = useCallback((nextIdx: number) => {
+    selectedColorIndexRef.current = nextIdx
+    setSelectedColorIndexState(nextIdx)
+  }, [])
+
+  /**
+   * Active Palette Edit Session (`PaletteSheet` open -> close coalescing):
+   * Records the initial `beforePalette` (and lazily clones `beforeCelBuffers` only if pixels are remapped)
+   * so dragging the Color Wheel / HSV / RGB / HEX or making multiple palette edits inside `PaletteSheet`
+   * commits AT MOST ONE Undo history entry when `PaletteSheet` closes!
+   */
+  const paletteEditSessionRef = useRef<{
+    beforePalette: ProjectPalette
+    beforeCelBuffers: Record<string, CelBufferRuntime> | null
+  } | null>(null)
 
   const [tool, setTool] = useState<ToolId>('pen')
   const toolRef = useRef<ToolId>('pen')
@@ -367,11 +483,13 @@ export function useEditorController(options: UseEditorOptions) {
   const historyRef = useRef<HistoryManager>(new HistoryManager(historyLimit))
   const saveTimerRef = useRef<number | null>(null)
   const pendingSaveFnRef = useRef<(() => Promise<void>) | null>(null)
+  const commitPaletteSessionUnmountRef = useRef<(() => void) | null>(null)
   const mountedRef = useRef<boolean>(true)
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      commitPaletteSessionUnmountRef.current?.()
       if (saveTimerRef.current !== null) {
         clearTimeout(saveTimerRef.current)
         saveTimerRef.current = null
@@ -461,6 +579,7 @@ export function useEditorController(options: UseEditorOptions) {
       setWorldSelection(null)
       strokeRef.current = null
       setLiveStrokeBuffer(null)
+      paletteEditSessionRef.current = null
 
       const mgr = new HistoryManager(historyLimit)
       mgr.hydrate(loaded.history)
@@ -3155,6 +3274,78 @@ export function useEditorController(options: UseEditorOptions) {
     [executeStructuralChange]
   )
 
+  const ensurePaletteSessionCelSnapshot = useCallback(() => {
+    const sess = paletteEditSessionRef.current
+    if (!sess || sess.beforeCelBuffers !== null) return
+    const curTl = timelineRef.current
+    const snap: Record<string, CelBufferRuntime> = {}
+    for (const [celId, cb] of Object.entries(curTl.celBuffers)) {
+      snap[celId] = {
+        ...cb,
+        data: new Uint8Array(cb.data),
+      }
+    }
+    sess.beforeCelBuffers = snap
+  }, [])
+
+  const beginPaletteEditSession = useCallback(() => {
+    if (paletteEditSessionRef.current) return
+    paletteEditSessionRef.current = {
+      beforePalette: cloneProjectPaletteDeep(paletteRef.current),
+      beforeCelBuffers: null,
+    }
+  }, [])
+
+  const commitPaletteEditSession = useCallback(() => {
+    const sess = paletteEditSessionRef.current
+    if (!sess) return
+    paletteEditSessionRef.current = null
+
+    const curProj = projectRef.current
+    if (!curProj) return
+
+    const afterPal = cloneProjectPaletteDeep(paletteRef.current)
+    const curTl = timelineRef.current
+    const curLayers = layersRef.current
+    const curActiveLayerId = activeLayerIdRef.current
+    const curSelIdx = selectedColorIndexRef.current
+
+    const patches = sess.beforeCelBuffers
+      ? computeCelBufferDiffPatches(
+          sess.beforeCelBuffers,
+          curTl.celBuffers,
+          curTl.cels,
+          curLayers[0]?.id ?? ''
+        )
+      : []
+
+    const palChanged = !areProjectPalettesEqual(sess.beforePalette, afterPal)
+    if (patches.length === 0 && !palChanged) {
+      return
+    }
+
+    historyRef.current.push({
+      id: generateId('hist'),
+      label: 'Edit Palette',
+      timestamp: Date.now(),
+      kind: patches.length > 0 ? 'pixel-diff' : 'palette',
+      frameId: curTl.activeFrameId,
+      ...(patches.length > 0 ? { pixelPatches: patches } : {}),
+      beforePalette: sess.beforePalette,
+      afterPalette: afterPal,
+    })
+    syncHistoryCounts()
+    persistCommittedState(
+      curProj,
+      curLayers,
+      afterPal,
+      curSelIdx,
+      curActiveLayerId,
+      curTl
+    )
+  }, [persistCommittedState, syncHistoryCounts])
+  commitPaletteSessionUnmountRef.current = commitPaletteEditSession
+
   /**
    * Smart Indexed Palette Updater (Section 7-3 & 7-5):
    * 1. If `nextPalette` already includes `colorTable` and `displayOrder` (e.g. from `sortProjectPalette`,
@@ -3169,8 +3360,10 @@ export function useEditorController(options: UseEditorOptions) {
    */
   const updateProjectPalette = useCallback(
     (nextPaletteInput: ProjectPalette, nextColorIdx?: number) => {
-      if (!project) return
-      const curPal = normalizeProjectPalette(palette)
+      const curProj = projectRef.current
+      if (!curProj) return
+      const curPal = normalizeProjectPalette(paletteRef.current)
+      const curSelIdx = selectedColorIndexRef.current
       const safeInputColors = (
         nextPaletteInput.colors.length > 0 ? nextPaletteInput.colors : ['#000000']
       ).slice(0, MAX_OPAQUE_PALETTE_COLORS)
@@ -3309,11 +3502,16 @@ export function useEditorController(options: UseEditorOptions) {
           ? nextColorIdx === TRANSPARENT_COLOR_INDEX
             ? TRANSPARENT_COLOR_INDEX
             : Math.max(0, Math.min(resolvedPalette.colors.length - 1, nextColorIdx))
-          : selectedColorIndex === TRANSPARENT_COLOR_INDEX
+          : curSelIdx === TRANSPARENT_COLOR_INDEX
             ? TRANSPARENT_COLOR_INDEX
-            : Math.min(selectedColorIndex, resolvedPalette.colors.length - 1)
+            : Math.min(curSelIdx, resolvedPalette.colors.length - 1)
+
+      const inPaletteSession = paletteEditSessionRef.current !== null
 
       if (remapPixelsToNewTable) {
+        if (inPaletteSession) {
+          ensurePaletteSessionCelSnapshot()
+        }
         const curTl = timelineRef.current
         const slotRemap = new Uint8Array(256)
         slotRemap.fill(TRANSPARENT_INDEX)
@@ -3381,63 +3579,74 @@ export function useEditorController(options: UseEditorOptions) {
           celBuffers: nextCelBuffers,
         }
         const nextActiveLayers = projectFrameLayers(
-          layers,
+          layersRef.current,
           nextTl.cels,
           nextTl.celBuffers,
           nextTl.activeFrameId,
-          project.width,
-          project.height
+          curProj.width,
+          curProj.height
         )
 
-        historyRef.current.push({
-          id: generateId('hist'),
-          label: 'Switch Palette',
-          timestamp: Date.now(),
-          kind: patches.length > 0 ? 'pixel-diff' : 'palette',
-          frameId: curTl.activeFrameId,
-          ...(patches.length > 0 ? { pixelPatches: patches } : {}),
-          beforePalette: curPal,
-          afterPalette: resolvedPalette,
-        })
-        syncHistoryCounts()
+        if (!inPaletteSession) {
+          historyRef.current.push({
+            id: generateId('hist'),
+            label: 'Switch Palette',
+            timestamp: Date.now(),
+            kind: patches.length > 0 ? 'pixel-diff' : 'palette',
+            frameId: curTl.activeFrameId,
+            ...(patches.length > 0 ? { pixelPatches: patches } : {}),
+            beforePalette: curPal,
+            afterPalette: resolvedPalette,
+          })
+          syncHistoryCounts()
+        }
         timelineRef.current = nextTl
         setTimeline(nextTl)
+        layersRef.current = nextActiveLayers
         setLayers(nextActiveLayers)
         setPalette(resolvedPalette)
         setSelectedColorIndex(targetIdx)
         persistCommittedState(
-          project,
+          curProj,
           nextActiveLayers,
           resolvedPalette,
           targetIdx,
-          activeLayerId,
+          activeLayerIdRef.current,
           nextTl
         )
         return
       }
 
-      historyRef.current.push({
-        id: generateId('hist'),
-        label: 'Edit Palette',
-        timestamp: Date.now(),
-        kind: 'palette',
-        beforePalette: curPal,
-        afterPalette: resolvedPalette,
-      })
-      syncHistoryCounts()
+      if (!inPaletteSession) {
+        if (!areProjectPalettesEqual(curPal, resolvedPalette)) {
+          historyRef.current.push({
+            id: generateId('hist'),
+            label: 'Edit Palette',
+            timestamp: Date.now(),
+            kind: 'palette',
+            beforePalette: curPal,
+            afterPalette: resolvedPalette,
+          })
+          syncHistoryCounts()
+        }
+      }
 
       setPalette(resolvedPalette)
       setSelectedColorIndex(targetIdx)
-      persistCommittedState(project, layers, resolvedPalette, targetIdx, activeLayerId)
+      persistCommittedState(
+        curProj,
+        layersRef.current,
+        resolvedPalette,
+        targetIdx,
+        activeLayerIdRef.current
+      )
     },
     [
-      project,
-      palette,
-      selectedColorIndex,
-      layers,
+      ensurePaletteSessionCelSnapshot,
+      setPalette,
+      setSelectedColorIndex,
       syncHistoryCounts,
       persistCommittedState,
-      activeLayerId,
     ]
   )
 
@@ -3510,17 +3719,23 @@ export function useEditorController(options: UseEditorOptions) {
 
       if (!res || res.nextPalette === curPal) return false
 
-      historyRef.current.push({
-        id: generateId('hist'),
-        label: 'Delete Palette Color',
-        timestamp: Date.now(),
-        kind: res.pixelPatches.length > 0 ? 'pixel-diff' : 'palette',
-        frameId: curTl.activeFrameId,
-        ...(res.pixelPatches.length > 0 ? { pixelPatches: res.pixelPatches } : {}),
-        beforePalette: curPal,
-        afterPalette: res.nextPalette,
-      })
-      syncHistoryCounts()
+      if (paletteEditSessionRef.current !== null) {
+        if (res.pixelPatches.length > 0) {
+          ensurePaletteSessionCelSnapshot()
+        }
+      } else {
+        historyRef.current.push({
+          id: generateId('hist'),
+          label: 'Delete Palette Color',
+          timestamp: Date.now(),
+          kind: res.pixelPatches.length > 0 ? 'pixel-diff' : 'palette',
+          frameId: curTl.activeFrameId,
+          ...(res.pixelPatches.length > 0 ? { pixelPatches: res.pixelPatches } : {}),
+          beforePalette: curPal,
+          afterPalette: res.nextPalette,
+        })
+        syncHistoryCounts()
+      }
 
       const nextTl: TimelineState = {
         ...curTl,
@@ -3551,6 +3766,9 @@ export function useEditorController(options: UseEditorOptions) {
       soundEnabled,
       persistCommittedState,
       activeLayerId,
+      ensurePaletteSessionCelSnapshot,
+      setPalette,
+      setSelectedColorIndex,
     ]
   )
 
@@ -3567,16 +3785,18 @@ export function useEditorController(options: UseEditorOptions) {
     })
     if (res.removedCount <= 0) return 0
 
-    historyRef.current.push({
-      id: generateId('hist'),
-      label: 'Remove Unused Palette Colors',
-      timestamp: Date.now(),
-      kind: 'palette',
-      frameId: curTl.activeFrameId,
-      beforePalette: curPal,
-      afterPalette: res.palette,
-    })
-    syncHistoryCounts()
+    if (paletteEditSessionRef.current === null) {
+      historyRef.current.push({
+        id: generateId('hist'),
+        label: 'Remove Unused Palette Colors',
+        timestamp: Date.now(),
+        kind: 'palette',
+        frameId: curTl.activeFrameId,
+        beforePalette: curPal,
+        afterPalette: res.palette,
+      })
+      syncHistoryCounts()
+    }
     setPalette(res.palette)
     setSelectedColorIndex(res.nextSelectedSlot)
     playUiTick('step', soundEnabled)
@@ -3664,21 +3884,27 @@ export function useEditorController(options: UseEditorOptions) {
         return 0
       }
 
-      historyRef.current.push({
-        id: generateId('hist'),
-        label: 'Replace Color',
-        timestamp: Date.now(),
-        kind: res.pixelPatches.length > 0 ? 'pixel-diff' : 'palette',
-        frameId: curTl.activeFrameId,
-        pixelPatches: res.pixelPatches.length > 0 ? res.pixelPatches : undefined,
-        ...(paletteChanged
-          ? {
-              beforePalette: curPal,
-              afterPalette: nextPal,
-            }
-          : {}),
-      })
-      syncHistoryCounts()
+      if (paletteEditSessionRef.current !== null) {
+        if (res.pixelPatches.length > 0) {
+          ensurePaletteSessionCelSnapshot()
+        }
+      } else {
+        historyRef.current.push({
+          id: generateId('hist'),
+          label: 'Replace Color',
+          timestamp: Date.now(),
+          kind: res.pixelPatches.length > 0 ? 'pixel-diff' : 'palette',
+          frameId: curTl.activeFrameId,
+          pixelPatches: res.pixelPatches.length > 0 ? res.pixelPatches : undefined,
+          ...(paletteChanged
+            ? {
+                beforePalette: curPal,
+                afterPalette: nextPal,
+              }
+            : {}),
+        })
+        syncHistoryCounts()
+      }
 
       const nextTl: TimelineState = {
         ...curTl,
@@ -3710,6 +3936,8 @@ export function useEditorController(options: UseEditorOptions) {
       soundEnabled,
       persistCommittedState,
       selectedColorIndex,
+      ensurePaletteSessionCelSnapshot,
+      setPalette,
     ]
   )
 
@@ -3858,6 +4086,7 @@ export function useEditorController(options: UseEditorOptions) {
 
   const undo = useCallback(() => {
     if (!project) return
+    commitPaletteEditSession()
     if (moveSession) {
       setMoveSession(null)
       return
@@ -3957,10 +4186,14 @@ export function useEditorController(options: UseEditorOptions) {
     syncHistoryCounts,
     selectedColorIndex,
     persistCommittedState,
+    commitPaletteEditSession,
+    setPalette,
+    setSelectedColorIndex,
   ])
 
   const redo = useCallback(() => {
     if (!project) return
+    commitPaletteEditSession()
     const curTl = timelineRef.current
     const next = historyRef.current.redo({
       width: project.width,
@@ -4044,6 +4277,9 @@ export function useEditorController(options: UseEditorOptions) {
     syncHistoryCounts,
     selectedColorIndex,
     persistCommittedState,
+    commitPaletteEditSession,
+    setPalette,
+    setSelectedColorIndex,
   ])
 
   const selectFrame = useCallback(
@@ -5001,6 +5237,8 @@ export function useEditorController(options: UseEditorOptions) {
     flipLayer,
     translateLayer,
     resizeCanvas,
+    beginPaletteEditSession,
+    commitPaletteEditSession,
     updateProjectPalette,
     countPaletteSlotUsage,
     deletePaletteColorSlot,

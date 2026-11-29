@@ -414,6 +414,13 @@ export interface BackupReminderMeta {
   firstProjectCreatedAt: number | null
 }
 
+export type TutorialStep =
+  | 'inactive'
+  | 'gallery-new'
+  | 'new-modal-confirm'
+  | 'editor-draw'
+  | 'editor-export'
+
 export interface AppSettings {
   id: 'app-settings'
   theme: ThemeMode
@@ -463,6 +470,8 @@ export interface AppSettings {
   pcWorkspace?: PcWorkspaceLayout
   /** Customizable PC keyboard shortcuts (`actionId -> combo string`) */
   keyboardShortcuts?: KeyboardShortcutMap
+  /** True once the user has completed or skipped the interactive onboarding tutorial */
+  tutorialCompleted?: boolean
 }
 
 export interface FloatingShapeState {

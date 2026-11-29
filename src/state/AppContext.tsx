@@ -14,6 +14,7 @@ import {
   type ClipboardBuffer,
   type PaletteData,
   type ProjectRecord,
+  type TutorialStep,
   type UiSizeConfig,
 } from '../types'
 import {
@@ -62,6 +63,11 @@ export interface AppContextValue {
   backupReminderDue: boolean
   originStorageStatus: OriginLowStorageStatus
   lowStorageWarningDue: boolean
+  tutorialStep: TutorialStep
+  startTutorial: () => void
+  setTutorialStep: (step: TutorialStep) => void
+  skipTutorial: () => Promise<void>
+  completeTutorial: () => Promise<void>
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>
   updateUiSize: (patch: Partial<UiSizeConfig>) => Promise<void>
   addCustomCanvasPreset: (
@@ -142,6 +148,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const [toasts, setToasts] = useState<ToastMessage[]>([])
+  const [tutorialStep, setTutorialStepState] = useState<TutorialStep>('inactive')
+  const tutorialAutoCheckedRef = useRef<boolean>(false)
   const [backupCheckTick, setBackupCheckTick] = useState<number>(() => Date.now())
   const [originStorageStatus, setOriginStorageStatus] = useState<OriginLowStorageStatus>(() =>
     evaluateOriginLowStorage(null, null)
@@ -286,6 +294,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setProjects(projs)
     setBackupCheckTick(Date.now())
     void refreshOriginStorage()
+
+    if (!tutorialAutoCheckedRef.current) {
+      tutorialAutoCheckedRef.current = true
+      const hasRtcInvite =
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).has('rtc')
+      if (projs.length > 0 && !init.settings.tutorialCompleted) {
+        const marked = normalizeAppSettings({
+          ...init.settings,
+          tutorialCompleted: true,
+          id: 'app-settings',
+        })
+        setSettings(marked)
+        await db.settings.put(marked)
+      } else if (
+        projs.length === 0 &&
+        !init.settings.tutorialCompleted &&
+        !hasRtcInvite
+      ) {
+        setTutorialStepState('gallery-new')
+      }
+    }
+
     setReady(true)
   }, [refreshOriginStorage])
 
@@ -598,6 +629,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [settings.language]
   )
 
+  const startTutorial = useCallback(() => {
+    setTutorialStepState('gallery-new')
+  }, [])
+
+  const setTutorialStep = useCallback((step: TutorialStep) => {
+    setTutorialStepState(step)
+  }, [])
+
+  const skipTutorial = useCallback(async () => {
+    setTutorialStepState('inactive')
+    await updateSettings({ tutorialCompleted: true })
+  }, [updateSettings])
+
+  const completeTutorial = useCallback(async () => {
+    setTutorialStepState('inactive')
+    await updateSettings({ tutorialCompleted: true })
+    showToast(translate(settingsRef.current.language, 'tutorialCompletedToast'), 'success')
+  }, [showToast, updateSettings])
+
   const i18nValue = useMemo(
     () => ({ language: settings.language, t }),
     [settings.language, t]
@@ -620,6 +670,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       backupReminderDue,
       originStorageStatus,
       lowStorageWarningDue,
+      tutorialStep,
+      startTutorial,
+      setTutorialStep,
+      skipTutorial,
+      completeTutorial,
       updateSettings,
       updateUiSize,
       addCustomCanvasPreset,
@@ -658,6 +713,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       backupReminderDue,
       originStorageStatus,
       lowStorageWarningDue,
+      tutorialStep,
+      startTutorial,
+      setTutorialStep,
+      skipTutorial,
+      completeTutorial,
       updateSettings,
       updateUiSize,
       addCustomCanvasPreset,

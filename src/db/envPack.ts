@@ -19,7 +19,13 @@ import {
   type StampAsset,
   type TimelineSnapshot,
 } from '../types'
-import { DEFAULT_APP_SETTINGS, DotDotDatabase, db, normalizeAppSettings } from './database'
+import {
+  APP_VERSION,
+  DEFAULT_APP_SETTINGS,
+  DotDotDatabase,
+  db,
+  normalizeAppSettings,
+} from './database'
 import { exportCompositePngBytes, MAX_LAYERS } from '../engine/compositor'
 import { normalizeProjectPalette } from '../engine/indexedPalette'
 import { createPixelBuffer, normalizeLayerGeometry } from '../engine/pixelBuffer'
@@ -582,7 +588,7 @@ export async function exportEnvironmentPackZip(
   const manifest: EnvPackManifest = {
     format: ENV_PACK_FORMAT,
     formatVersion: ENV_PACK_VERSION,
-    appVersion: '3.0.0',
+    appVersion: APP_VERSION,
     exportedAt: Date.now(),
     projectOrder: projects.map((p) => p.id),
     paletteOrder: palettes.map((p) => p.id),

@@ -42,6 +42,7 @@ import {
 } from '../components/editor/UnifiedExportModal'
 import { ExportAsepriteModal } from '../components/common/AsepriteModals'
 import { WebRtcShareModal } from '../components/common/WebRtcShareModal'
+import { TutorialGuideCard } from '../components/common/TutorialGuideCard'
 import {
   detectInitialInputModality,
   type InputModality,
@@ -64,6 +65,10 @@ export function EditorPage() {
     palettes,
     sharedClipboard,
     setSharedClipboard,
+    tutorialStep,
+    setTutorialStep,
+    skipTutorial,
+    completeTutorial,
     updateSettings,
     refreshProjects,
     addLibraryPalette,
@@ -228,6 +233,13 @@ export function EditorPage() {
     }
   }, [editor.project?.id, editor.project?.name])
 
+  // Auto-advance interactive tutorial from Step 3 (`editor-draw`) -> Step 4 (`editor-export`) as soon as the user draws their first pixel!
+  useEffect(() => {
+    if (tutorialStep === 'editor-draw' && editor.undoCount > 0) {
+      setTutorialStep('editor-export')
+    }
+  }, [tutorialStep, editor.undoCount, setTutorialStep])
+
   const handleTapTool = (clickedTool: ToolId) => {
     setHeaderMenuOpen(false)
     if (clickedTool === editor.tool) {
@@ -348,7 +360,14 @@ export function EditorPage() {
           break
         case 'openPalette':
           setOptionsOpen(false)
-          setPaletteOpen((v) => !v)
+          setPaletteOpen((prevOpen) => {
+            if (prevOpen) {
+              editor.commitPaletteEditSession()
+            } else {
+              editor.beginPaletteEditSession()
+            }
+            return !prevOpen
+          })
           break
         case 'prevFrame':
           editor.stepFrame(-1)
@@ -575,7 +594,7 @@ export function EditorPage() {
             title={t('menu')}
             className={`min-h-[44px] min-w-[44px] px-2.5 flex items-center justify-center gap-1 text-xs font-bold shrink-0 ${
               headerMenuOpen ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
-            }`}
+            } ${tutorialStep === 'editor-export' ? 'tutorial-spotlight-btn' : ''}`}
             data-testid="editor-menu-btn"
           >
             <PixelIcon name="menu" size={18} />
@@ -594,7 +613,7 @@ export function EditorPage() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
                   transition={{ duration: reducedMotion ? 0 : 0.1 }}
-                  className="absolute right-2.5 top-full mt-1.5 z-30 w-60 pixel-panel p-2 space-y-1.5"
+                  className="absolute right-2.5 top-full mt-1.5 z-30 w-64 max-w-[calc(100vw-1.25rem)] pixel-panel p-2 space-y-1.5 overflow-hidden"
                   data-testid="editor-menu-popover"
                 >
                   <button
@@ -603,10 +622,11 @@ export function EditorPage() {
                       setFitTrigger((c) => c + 1)
                       setHeaderMenuOpen(false)
                     }}
-                    className="w-full min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left"
+                    title={t('fitScreen')}
+                    className="w-full min-w-0 min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
                   >
-                    <PixelIcon name="fit" size={16} />
-                    <span>{t('fitScreen')}</span>
+                    <PixelIcon name="fit" size={16} className="shrink-0" />
+                    <span className="truncate min-w-0">{t('fitScreen')}</span>
                   </button>
 
                   <div className="px-1 py-0.5 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)]">
@@ -655,7 +675,7 @@ export function EditorPage() {
                       )
                       setExportOpen(true)
                     }}
-                    className="w-full min-h-[42px] px-3 pixel-btn pixel-btn-teal flex items-center gap-2 text-xs font-bold text-left"
+                    className="w-full min-w-0 min-h-[42px] px-3 pixel-btn pixel-btn-teal flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
                     data-testid="editor-export-btn"
                   >
                     <PixelIcon
@@ -663,8 +683,9 @@ export function EditorPage() {
                         editor.timeline.frames.length >= 2 ? 'film' : 'download'
                       }
                       size={16}
+                      className="shrink-0"
                     />
-                    <span>
+                    <span className="truncate min-w-0">
                       {editor.timeline.frames.length >= 2
                         ? t('exportAnimationBtn')
                         : t('exportImageBtn')}
@@ -679,11 +700,12 @@ export function EditorPage() {
                         setExportMode('current-frame')
                         setExportOpen(true)
                       }}
-                      className="w-full min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left"
+                      title={t('exportCurrentFrameBtn')}
+                      className="w-full min-w-0 min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
                       data-testid="editor-export-current-frame-btn"
                     >
-                      <PixelIcon name="download" size={16} />
-                      <span>{t('exportCurrentFrameBtn')}</span>
+                      <PixelIcon name="download" size={16} className="shrink-0" />
+                      <span className="truncate min-w-0">{t('exportCurrentFrameBtn')}</span>
                     </button>
                   )}
 
@@ -694,11 +716,12 @@ export function EditorPage() {
                         setHeaderMenuOpen(false)
                         setExportSpriteOpen(true)
                       }}
-                      className="w-full min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left"
+                      title={t('exportSpriteSheet')}
+                      className="w-full min-w-0 min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
                       data-testid="editor-export-spritesheet-btn"
                     >
-                      <PixelIcon name="sheet" size={16} />
-                      <span>{t('exportSpriteSheet')}</span>
+                      <PixelIcon name="sheet" size={16} className="shrink-0" />
+                      <span className="truncate min-w-0">{t('exportSpriteSheet')}</span>
                     </button>
                   )}
 
@@ -708,11 +731,12 @@ export function EditorPage() {
                       setHeaderMenuOpen(false)
                       setExportAseOpen(true)
                     }}
-                    className="w-full min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left"
+                    title={t('exportAseprite')}
+                    className="w-full min-w-0 min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
                     data-testid="editor-export-aseprite-btn"
                   >
-                    <PixelIcon name="aseprite" size={16} />
-                    <span>{t('exportAseprite')}</span>
+                    <PixelIcon name="aseprite" size={16} className="shrink-0" />
+                    <span className="truncate min-w-0">{t('exportAseprite')}</span>
                   </button>
 
                   <button
@@ -721,11 +745,12 @@ export function EditorPage() {
                       setHeaderMenuOpen(false)
                       setWebrtcShareOpen(true)
                     }}
-                    className="w-full min-h-[42px] px-3 pixel-btn pixel-btn-teal flex items-center gap-2 text-xs font-bold text-left"
+                    title={t('rtcShareArtworkBtn')}
+                    className="w-full min-w-0 min-h-[42px] px-3 pixel-btn pixel-btn-teal flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
                     data-testid="editor-webrtc-share-btn"
                   >
-                    <PixelIcon name="qr" size={16} />
-                    <span>{t('rtcShareArtworkBtn')}</span>
+                    <PixelIcon name="qr" size={16} className="shrink-0" />
+                    <span className="truncate min-w-0">{t('rtcShareArtworkBtn')}</span>
                   </button>
 
                   <button
@@ -734,11 +759,12 @@ export function EditorPage() {
                       setHeaderMenuOpen(false)
                       vtNavigate(`/project/${editor.project!.id}`)
                     }}
-                    className="w-full min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left"
+                    title={t('artworkDetail')}
+                    className="w-full min-w-0 min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
                     data-testid="editor-view-detail-btn"
                   >
-                    <PixelIcon name="gallery" size={16} />
-                    <span>{t('artworkDetail')}</span>
+                    <PixelIcon name="gallery" size={16} className="shrink-0" />
+                    <span className="truncate min-w-0">{t('artworkDetail')}</span>
                   </button>
 
                   <button
@@ -747,11 +773,12 @@ export function EditorPage() {
                       setHeaderMenuOpen(false)
                       setShortcutsModalOpen(true)
                     }}
-                    className="w-full min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left"
+                    title={t('sectionKeyboardShortcuts')}
+                    className="w-full min-w-0 min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
                     data-testid="menu-open-shortcuts-btn"
                   >
-                    <PixelIcon name="edit" size={16} />
-                    <span>{t('sectionKeyboardShortcuts')}</span>
+                    <PixelIcon name="edit" size={16} className="shrink-0" />
+                    <span className="truncate min-w-0">{t('sectionKeyboardShortcuts')}</span>
                   </button>
 
                   <button
@@ -760,11 +787,12 @@ export function EditorPage() {
                       setHeaderMenuOpen(false)
                       vtNavigate('/settings')
                     }}
-                    className="w-full min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left"
+                    title={t('navSettings')}
+                    className="w-full min-w-0 min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
                     data-testid="nav-settings-btn"
                   >
-                    <PixelIcon name="settings" size={16} />
-                    <span>{t('navSettings')}</span>
+                    <PixelIcon name="settings" size={16} className="shrink-0" />
+                    <span className="truncate min-w-0">{t('navSettings')}</span>
                   </button>
                 </motion.div>
               </>
@@ -1645,6 +1673,7 @@ export function EditorPage() {
             }}
             onOpenPaletteSheet={() => {
               setOptionsOpen(false)
+              editor.beginPaletteEditSession()
               setPaletteOpen(true)
             }}
           />
@@ -1673,7 +1702,10 @@ export function EditorPage() {
         {/* Modals & Sheets */}
         <PaletteSheet
           open={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
+          onClose={() => {
+            editor.commitPaletteEditSession()
+            setPaletteOpen(false)
+          }}
           palette={editor.palette}
           selectedIndex={editor.selectedColorIndex}
           checkerDark={settings.checkerboardDark}
@@ -1863,6 +1895,38 @@ export function EditorPage() {
           paletteColors={editor.palette.colors}
           onExported={() => showToast(t('toastExportedAseprite'), 'success')}
         />
+
+        {tutorialStep === 'editor-draw' && (
+          <TutorialGuideCard
+            stepNumber={3}
+            totalSteps={4}
+            title={t('tutorialStep3Title')}
+            description={
+              inputModality === 'mouse'
+                ? t('tutorialStep3DescMouse')
+                : t('tutorialStep3DescTouch')
+            }
+            primaryLabel={t('tutorialNextBtn')}
+            onPrimary={() => setTutorialStep('editor-export')}
+            onSkip={() => void skipTutorial()}
+            primaryTestId="tutorial-next-btn"
+            positionClass="fixed top-16 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[390px] z-30"
+          />
+        )}
+
+        {tutorialStep === 'editor-export' && (
+          <TutorialGuideCard
+            stepNumber={4}
+            totalSteps={4}
+            title={t('tutorialStep4Title')}
+            description={t('tutorialStep4Desc')}
+            primaryLabel={t('tutorialFinishBtn')}
+            onPrimary={() => void completeTutorial()}
+            onSkip={() => void skipTutorial()}
+            primaryTestId="tutorial-finish-btn"
+            positionClass="fixed top-16 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[390px] z-30"
+          />
+        )}
       </div>
     </ViewTransition>
   )

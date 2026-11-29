@@ -104,19 +104,20 @@ export function KeyboardShortcutsEditor({
       className={compact ? 'space-y-3' : 'space-y-4'}
       data-testid="keyboard-shortcuts-editor"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed flex-1 min-w-[200px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed flex-1 min-w-0">
           {t('shortcutEditorHint')}
         </p>
 
         <button
           type="button"
           onClick={handleResetAll}
-          className="pixel-btn min-h-[34px] px-2.5 text-xs font-bold flex items-center gap-1 shrink-0"
+          title={t('uiResetDefaults')}
+          className="pixel-btn min-h-[34px] px-2.5 text-xs font-bold flex items-center gap-1 shrink-0 max-w-full overflow-hidden"
           data-testid="shortcuts-reset-all-btn"
         >
-          <PixelIcon name="undo" size={12} />
-          <span>{t('uiResetDefaults')}</span>
+          <PixelIcon name="undo" size={12} className="shrink-0" />
+          <span className="truncate">{t('uiResetDefaults')}</span>
         </button>
       </div>
 
@@ -129,29 +130,38 @@ export function KeyboardShortcutsEditor({
         return (
           <div
             key={category}
-            className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] space-y-1.5"
+            className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] space-y-1.5 min-w-0 overflow-hidden"
             data-testid={`shortcut-group-${category}`}
           >
-            <div className="text-[11px] font-bold text-[var(--accent-teal)] pb-1 border-b border-[var(--border-subtle)]">
+            <div
+              className="text-[11px] font-bold text-[var(--accent-teal)] pb-1 border-b border-[var(--border-subtle)] truncate"
+              title={t(CATEGORY_LABEL_KEYS[category])}
+            >
               {t(CATEGORY_LABEL_KEYS[category])}
             </div>
 
-            <div className="divide-y divide-[var(--border-subtle)]">
+            <div className="divide-y divide-[var(--border-subtle)] min-w-0">
               {items.map((def) => {
                 const isRecording = recordingAction === def.id
                 const combo = shortcuts[def.id] ?? ''
+                const displayKeyText = isRecording
+                  ? t('shortcutPressAnyKeyPrompt')
+                  : formatShortcutComboForDisplay(combo)
 
                 return (
                   <div
                     key={def.id}
-                    className="py-1.5 flex items-center justify-between gap-2"
+                    className="py-1.5 flex items-center justify-between gap-2 min-w-0"
                     data-testid={`shortcut-row-${def.id}`}
                   >
-                    <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                    <span
+                      className="text-xs font-bold text-[var(--text-primary)] truncate min-w-0 flex-1"
+                      title={t(def.labelKey)}
+                    >
                       {t(def.labelKey)}
                     </span>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0 max-w-[55%]">
                       <button
                         type="button"
                         onClick={() =>
@@ -160,7 +170,8 @@ export function KeyboardShortcutsEditor({
                           )
                         }
                         aria-pressed={isRecording}
-                        className={`min-h-[30px] min-w-[92px] px-2.5 text-xs font-bold font-mono flex items-center justify-center ${
+                        title={displayKeyText}
+                        className={`min-h-[30px] min-w-[76px] sm:min-w-[92px] max-w-[136px] px-2 text-xs font-bold font-mono flex items-center justify-center overflow-hidden ${
                           isRecording
                             ? 'pixel-btn pixel-btn-teal'
                             : combo
@@ -169,9 +180,7 @@ export function KeyboardShortcutsEditor({
                         }`}
                         data-testid={`shortcut-bind-btn-${def.id}`}
                       >
-                        {isRecording
-                          ? t('shortcutPressAnyKeyPrompt')
-                          : formatShortcutComboForDisplay(combo)}
+                        <span className="truncate min-w-0">{displayKeyText}</span>
                       </button>
 
                       {combo !== '' && (

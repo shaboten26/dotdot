@@ -12,6 +12,7 @@ import { UnifiedImportModal } from '../components/common/UnifiedImportModal'
 import { CameraCaptureModal } from '../components/common/CameraCaptureModal'
 import { WebRtcShareModal } from '../components/common/WebRtcShareModal'
 import { WebRtcSyncModal } from '../components/common/WebRtcSyncModal'
+import { TutorialGuideCard } from '../components/common/TutorialGuideCard'
 import { parseRtcInviteInput } from '../webrtc/peerSession'
 import {
   PixelEmptyCanvasArt,
@@ -52,6 +53,10 @@ export function GalleryPage() {
     originStorageStatus,
     lowStorageWarningDue,
     migrationProgress,
+    tutorialStep,
+    startTutorial,
+    setTutorialStep,
+    skipTutorial,
     updateSettings,
     refreshProjects,
     reorderProjectsManual,
@@ -130,6 +135,16 @@ export function GalleryPage() {
   const openNewProjectModal = () => {
     setSelectedPaletteId(palettes[0]?.id ?? '')
     setNewModalOpen(true)
+    if (tutorialStep === 'gallery-new') {
+      setTutorialStep('new-modal-confirm')
+    }
+  }
+
+  const closeNewProjectModal = () => {
+    setNewModalOpen(false)
+    if (tutorialStep === 'new-modal-confirm') {
+      setTutorialStep('gallery-new')
+    }
   }
 
   const handleCreateArtwork = async () => {
@@ -164,6 +179,9 @@ export function GalleryPage() {
     await refreshProjects()
     setNewModalOpen(false)
     setNewName('')
+    if (tutorialStep === 'gallery-new' || tutorialStep === 'new-modal-confirm') {
+      setTutorialStep('editor-draw')
+    }
     vtNavigate(`/editor/${created.project.id}`)
   }
 
@@ -295,12 +313,19 @@ export function GalleryPage() {
           <div className="flex items-center gap-1.5 sm:gap-2 relative shrink-0">
             <button
               type="button"
-              onClick={openNewProjectModal}
-              className="pixel-btn pixel-btn-active min-h-[44px] px-2.5 sm:px-3.5 text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0"
-              data-testid="new-artwork-btn"
+              onClick={() => startTutorial()}
+              title={t('tutorialOpenBtn')}
+              className={`min-h-[40px] min-w-[38px] sm:min-w-[42px] px-2 text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 ${
+                tutorialStep !== 'inactive'
+                  ? 'pixel-btn pixel-btn-teal'
+                  : 'pixel-btn'
+              }`}
+              data-testid="gallery-open-tutorial-btn"
             >
-              <PixelIcon name="plus" size={15} />
-              <span className="whitespace-nowrap">{t('newArtwork')}</span>
+              <PixelIcon name="sparkle" size={14} className="shrink-0" />
+              <span className="hidden lg:inline whitespace-nowrap">
+                {t('tutorialOpenBtn')}
+              </span>
             </button>
 
             <button
@@ -448,8 +473,117 @@ export function GalleryPage() {
           </section>
         )}
 
+        {/* Compact Sub-Header Action, Sort & Display Size Row (New Artwork on the left, Display Size on the right) */}
+        <div
+          className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 max-w-5xl w-full mx-auto"
+          data-testid="gallery-toolbar-row"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="relative inline-flex items-center shrink-0">
+              <button
+                type="button"
+                onClick={openNewProjectModal}
+                className={`pixel-btn pixel-btn-active min-h-[36px] px-3 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  tutorialStep === 'gallery-new' && !newModalOpen
+                    ? 'tutorial-spotlight-btn'
+                    : ''
+                }`}
+                data-testid="new-artwork-btn"
+              >
+                <PixelIcon name="plus" size={14} className="shrink-0" />
+                <span className="whitespace-nowrap">{t('newArtwork')}</span>
+              </button>
+              {tutorialStep === 'gallery-new' && !newModalOpen && (
+                <span
+                  className="ml-1.5 px-1.5 py-0.5 bg-[var(--accent-teal)] text-[var(--accent-teal-fg)] border border-[var(--border-strong)] text-[10px] font-bold whitespace-nowrap pointer-events-none"
+                  data-testid="tutorial-click-new-badge"
+                >
+                  ◀ {t('tutorialClickHereBadge')}
+                </span>
+              )}
+            </div>
+
+            {sortedProjects.length > 0 && (
+              <>
+                <PixelIcon
+                  name="sort"
+                  size={15}
+                  className="text-[var(--text-secondary)] hidden sm:inline-flex shrink-0"
+                />
+                <PixelSelect<AppSettings['gallerySortMode']>
+                  value={settings.gallerySortMode}
+                  options={sortOptions}
+                  onChange={(mode) =>
+                    void updateSettings({ gallerySortMode: mode })
+                  }
+                  ariaLabel={t('sortManual')}
+                  className="min-w-[140px] max-w-full"
+                  testId="gallery-sort-select"
+                />
+
+                {settings.gallerySortMode === 'manual' &&
+                  sortedProjects.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setReorderMode((v) => !v)}
+                      className={`min-h-[36px] px-2.5 text-xs font-bold flex items-center gap-1 shrink-0 ${
+                        reorderMode ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
+                      }`}
+                      data-testid="gallery-toggle-reorder-btn"
+                    >
+                      <PixelIcon name="move" size={14} className="shrink-0" />
+                      <span className="truncate">{t('sortManual')}</span>
+                    </button>
+                  )}
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            {sortedProjects.length > 0 &&
+              settings.gallerySortMode === 'manual' && (
+                <span className="text-[11px] text-[var(--text-secondary)] hidden lg:inline">
+                  {t('dragReorderHint')}
+                </span>
+              )}
+
+            <div
+              role="group"
+              aria-label={t('galleryTileSizeLabel')}
+              className="inline-flex items-center gap-1"
+              data-testid="gallery-tile-size-group"
+            >
+              <PixelIcon
+                name="grid"
+                size={14}
+                className="text-[var(--text-secondary)] mr-0.5 hidden sm:inline-flex shrink-0"
+              />
+              {tileSizeOptions.map((opt) => {
+                const active = tileSize === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      void updateSettings({ galleryTileSize: opt.id })
+                    }
+                    aria-pressed={active}
+                    title={`${t('galleryTileSizeLabel')}: ${opt.label}`}
+                    className={`min-h-[34px] min-w-[34px] px-2 text-xs font-bold ${
+                      active ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
+                    }`}
+                    data-testid={`gallery-tile-size-${opt.id}`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
         {sortedProjects.length === 0 ? (
-          <main className="flex-1 flex flex-col items-center justify-center px-6 py-12 text-center">
+          <main className="flex-1 flex flex-col items-center justify-center px-6 py-8 pb-24 text-center">
             <div className="pixel-card p-6 sm:p-8 max-w-sm w-full flex flex-col items-center gap-4">
               <DotDotWordmark
                 height={20}
@@ -468,11 +602,15 @@ export function GalleryPage() {
               <button
                 type="button"
                 onClick={openNewProjectModal}
-                className="w-full min-h-[52px] pixel-btn pixel-btn-active text-sm font-bold flex items-center justify-center gap-2 mt-1"
+                className={`w-full min-h-[48px] pixel-btn pixel-btn-active text-sm font-bold flex items-center justify-center gap-2 mt-1 ${
+                  tutorialStep === 'gallery-new' && !newModalOpen
+                    ? 'tutorial-spotlight-btn'
+                    : ''
+                }`}
                 data-testid="empty-create-artwork-btn"
               >
-                <PixelIcon name="pen" size={18} />
-                <span>{t('newArtwork')}</span>
+                <PixelIcon name="pen" size={18} className="shrink-0" />
+                <span className="truncate">{t('newArtwork')}</span>
               </button>
 
               <button
@@ -481,92 +619,16 @@ export function GalleryPage() {
                   setWebrtcSyncJoinRoomId(null)
                   setWebrtcSyncOpen(true)
                 }}
-                className="w-full min-h-[42px] pixel-btn text-xs font-bold flex items-center justify-center gap-1.5"
+                className="w-full min-h-[42px] pixel-btn text-xs font-bold flex items-center justify-center gap-1.5 overflow-hidden"
                 data-testid="empty-webrtc-sync-btn"
               >
-                <PixelIcon name="devices" size={15} />
-                <span>{t('rtcDeviceSyncBtn')}</span>
+                <PixelIcon name="devices" size={15} className="shrink-0" />
+                <span className="truncate">{t('rtcDeviceSyncBtn')}</span>
               </button>
             </div>
           </main>
         ) : (
           <>
-            {/* Sort, Tile Size & Manual Reorder Bar */}
-            <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 max-w-5xl w-full mx-auto">
-              <div className="flex flex-wrap items-center gap-2">
-                <PixelIcon
-                  name="sort"
-                  size={16}
-                  className="text-[var(--text-secondary)]"
-                />
-                <PixelSelect<AppSettings['gallerySortMode']>
-                  value={settings.gallerySortMode}
-                  options={sortOptions}
-                  onChange={(mode) =>
-                    void updateSettings({ gallerySortMode: mode })
-                  }
-                  ariaLabel={t('sortManual')}
-                  className="min-w-[155px]"
-                  testId="gallery-sort-select"
-                />
-
-                {settings.gallerySortMode === 'manual' && sortedProjects.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setReorderMode((v) => !v)}
-                    className={`min-h-[38px] px-2.5 text-xs font-bold flex items-center gap-1 ${
-                      reorderMode ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
-                    }`}
-                    data-testid="gallery-toggle-reorder-btn"
-                  >
-                    <PixelIcon name="move" size={14} />
-                    <span>{t('sortManual')}</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 ml-auto">
-                {settings.gallerySortMode === 'manual' && (
-                  <span className="text-[11px] text-[var(--text-secondary)] hidden lg:inline">
-                    {t('dragReorderHint')}
-                  </span>
-                )}
-
-                <div
-                  role="group"
-                  aria-label={t('galleryTileSizeLabel')}
-                  className="inline-flex items-center gap-1"
-                  data-testid="gallery-tile-size-group"
-                >
-                  <PixelIcon
-                    name="grid"
-                    size={14}
-                    className="text-[var(--text-secondary)] mr-0.5 hidden sm:inline-flex"
-                  />
-                  {tileSizeOptions.map((opt) => {
-                    const active = tileSize === opt.id
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() =>
-                          void updateSettings({ galleryTileSize: opt.id })
-                        }
-                        aria-pressed={active}
-                        title={`${t('galleryTileSizeLabel')}: ${opt.label}`}
-                        className={`min-h-[34px] min-w-[34px] px-2 text-xs font-bold ${
-                          active ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
-                        }`}
-                        data-testid={`gallery-tile-size-${opt.id}`}
-                      >
-                        {opt.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            </div>
-
             {/* Image-Centric Artwork Grid -> Tapping opens Viewing Screen `/project/:id`! */}
             <main
               ref={gridContainerRef}
@@ -704,10 +766,37 @@ export function GalleryPage() {
         <Modal
           open={newModalOpen}
           title={t('newArtwork')}
-          onClose={() => setNewModalOpen(false)}
+          onClose={closeNewProjectModal}
           maxWidthClass="max-w-md"
         >
           <div className="space-y-4">
+            {tutorialStep === 'new-modal-confirm' && (
+              <div
+                className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-teal)] space-y-1.5"
+                data-testid="tutorial-new-modal-banner"
+              >
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="px-1.5 py-0.5 bg-[var(--accent-teal)] text-[var(--accent-teal-fg)] border border-[var(--border-strong)] text-[10px] font-bold shrink-0">
+                    {t('tutorialStepBadge')} 2/4
+                  </span>
+                  <span className="text-xs font-bold text-[var(--text-primary)] truncate min-w-0 flex-1">
+                    {t('tutorialStep2Title')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void skipTutorial()}
+                    className="pixel-btn min-h-[24px] px-1.5 text-[10px] font-bold shrink-0"
+                    data-testid="tutorial-modal-skip-btn"
+                  >
+                    {t('tutorialSkipBtn')}
+                  </button>
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  {t('tutorialStep2Desc')}
+                </p>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -864,22 +953,39 @@ export function GalleryPage() {
               <button
                 type="button"
                 onClick={() => void handleCreateArtwork()}
-                className="flex-1 min-h-[48px] pixel-btn pixel-btn-active text-sm font-bold flex items-center justify-center gap-2"
+                className={`flex-1 min-h-[48px] pixel-btn pixel-btn-active text-sm font-bold flex items-center justify-center gap-2 ${
+                  tutorialStep === 'new-modal-confirm'
+                    ? 'tutorial-spotlight-btn'
+                    : ''
+                }`}
                 data-testid="confirm-create-artwork-btn"
               >
-                <PixelIcon name="pen" size={18} />
-                <span>{t('create')}</span>
+                <PixelIcon name="pen" size={18} className="shrink-0" />
+                <span className="truncate">{t('create')}</span>
               </button>
               <button
                 type="button"
-                onClick={() => setNewModalOpen(false)}
-                className="min-h-[48px] px-4 pixel-btn text-xs font-bold"
+                onClick={closeNewProjectModal}
+                className="min-h-[48px] px-4 pixel-btn text-xs font-bold shrink-0"
               >
                 {t('cancel')}
               </button>
             </div>
           </div>
         </Modal>
+
+        {tutorialStep === 'gallery-new' && !newModalOpen && (
+          <TutorialGuideCard
+            stepNumber={1}
+            totalSteps={4}
+            title={t('tutorialStep1Title')}
+            description={t('tutorialStep1Desc')}
+            primaryLabel={t('newArtwork')}
+            onPrimary={openNewProjectModal}
+            onSkip={() => void skipTutorial()}
+            primaryTestId="tutorial-step1-open-new-btn"
+          />
+        )}
 
         <UnifiedImportModal
           open={importModalOpen}

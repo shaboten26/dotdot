@@ -15,6 +15,7 @@ import type {
   UiSizePreset,
 } from '../types'
 import {
+  APP_VERSION,
   DEFAULT_UI_SIZE_CONFIG,
   getStorageStatus,
   MAX_CURSOR_SPEED,
@@ -58,7 +59,10 @@ import {
   type LegalDocTab,
 } from '../components/common/LegalDocsModal'
 import { useLongPressReorder } from '../utils/useLongPressReorder'
-import { VTButtonLink } from '../components/common/ViewTransitionNav'
+import {
+  useViewTransitionNavigate,
+  VTButtonLink,
+} from '../components/common/ViewTransitionNav'
 
 function formatBytes(bytes: number | null): string | null {
   if (bytes === null || !Number.isFinite(bytes)) return null
@@ -103,9 +107,11 @@ export function SettingsPage() {
     reorderLibraryPalettes,
     reloadWorkspaceState,
     markEnvPackExported,
+    startTutorial,
     showToast,
   } = useApp()
   const { t, language } = useI18n()
+  const vtNavigate = useViewTransitionNavigate()
 
   const [storageInfo, setStorageInfo] = useState<StorageStatusInfo>({
     usageBytes: null,
@@ -993,22 +999,27 @@ export function SettingsPage() {
             })()}
 
             {/* Collapsible PC Keyboard Shortcuts Customizer */}
-            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-3 min-w-0">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)] min-w-0 flex-1">
                   <PixelIcon
                     name="edit"
                     size={14}
-                    className="text-[var(--accent-primary)]"
+                    className="text-[var(--accent-primary)] shrink-0"
                   />
-                  <span>{t('sectionKeyboardShortcuts')}</span>
+                  <span
+                    className="truncate min-w-0"
+                    title={t('sectionKeyboardShortcuts')}
+                  >
+                    {t('sectionKeyboardShortcuts')}
+                  </span>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setShortcutsOpen((v) => !v)}
                   aria-expanded={shortcutsOpen}
-                  className={`min-h-[34px] px-3 text-xs font-bold flex items-center gap-1 ${
+                  className={`min-h-[34px] px-3 text-xs font-bold flex items-center gap-1 shrink-0 whitespace-nowrap ${
                     shortcutsOpen ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
                   }`}
                   data-testid="settings-toggle-shortcuts-btn"
@@ -1016,6 +1027,7 @@ export function SettingsPage() {
                   <PixelIcon
                     name={shortcutsOpen ? 'arrowUp' : 'arrowDown'}
                     size={12}
+                    className="shrink-0"
                   />
                   <span>
                     {shortcutsOpen
@@ -1550,21 +1562,38 @@ export function SettingsPage() {
                   </h2>
                 </div>
               </div>
-              <span className="px-2 py-0.5 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] text-xs font-bold">
-                v3.0.0
+              <span className="px-2 py-0.5 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] text-xs font-bold shrink-0">
+                v{APP_VERSION}
               </span>
             </div>
             <div className="text-xs space-y-1.5 text-[var(--text-secondary)]">
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span>{t('appVersionLabel')}</span>
-                <span className="font-bold text-[var(--text-primary)]">3.0.0</span>
-              </div>
-              <div className="flex justify-between">
-                <span>{t('storageEngineLabel')}</span>
                 <span className="font-bold text-[var(--text-primary)]">
+                  {APP_VERSION}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>{t('storageEngineLabel')}</span>
+                <span className="font-bold text-[var(--text-primary)] truncate">
                   {t('storageEngineValue')}
                 </span>
               </div>
+            </div>
+
+            <div className="pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() => {
+                  startTutorial()
+                  vtNavigate('/')
+                }}
+                className="w-full sm:w-auto min-h-[40px] px-3.5 pixel-btn pixel-btn-teal text-xs font-bold flex items-center justify-center gap-1.5 max-w-full overflow-hidden"
+                data-testid="settings-restart-tutorial-btn"
+              >
+                <PixelIcon name="sparkle" size={14} className="shrink-0" />
+                <span className="truncate min-w-0">{t('tutorialRestartBtn')}</span>
+              </button>
             </div>
 
             <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
@@ -1801,9 +1830,15 @@ function SectionTitle({
   title: string
 }) {
   return (
-    <div className="flex items-center gap-2 text-sm font-bold">
-      <PixelIcon name={icon} size={16} className="text-[var(--accent-primary)]" />
-      <h2>{title}</h2>
+    <div className="flex items-center gap-2 text-sm font-bold min-w-0 flex-1">
+      <PixelIcon
+        name={icon}
+        size={16}
+        className="text-[var(--accent-primary)] shrink-0"
+      />
+      <h2 className="truncate min-w-0" title={title}>
+        {title}
+      </h2>
     </div>
   )
 }

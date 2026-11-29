@@ -63,6 +63,8 @@ import {
   type MigrationProgressInfo,
 } from './indexedMigration'
 
+export const APP_VERSION = '3.1.0'
+
 export class DotDotDatabase extends Dexie {
   projects!: Table<ProjectRecord, string>
   layerPixels!: Table<LayerPixelRecord, string>
@@ -561,6 +563,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     previewPanel: { ...DEFAULT_PC_WORKSPACE_LAYOUT.previewPanel },
   },
   keyboardShortcuts: { ...DEFAULT_KEYBOARD_SHORTCUTS },
+  tutorialCompleted: false,
 }
 
 export function normalizeCustomCursors(
@@ -852,6 +855,7 @@ export function normalizeAppSettings(raw?: Partial<AppSettings> | null): AppSett
     defaultSpriteSheetScale,
     defaultSpriteSheetPadding,
     preferredSelectType,
+    tutorialCompleted: Boolean(raw?.tutorialCompleted),
     preferredSelectTypeCustomized,
     pcWorkspace: normalizePcWorkspaceLayout(raw?.pcWorkspace),
     keyboardShortcuts: normalizeKeyboardShortcuts(
