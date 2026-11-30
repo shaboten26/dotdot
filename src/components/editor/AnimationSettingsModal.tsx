@@ -1,19 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import type { LayerRuntime, PlaybackDirection } from '../../types'
+import type { AnimationTag, LayerRuntime, PlaybackDirection } from '../../types'
 import {
   getCellStateKind,
   getCelReferenceCountMap,
   type TimelineState,
 } from '../../engine/animation'
+import { isGroupLayer } from '../../engine/layerGroup'
 import type { OnionSkinConfig } from '../../state/useEditorController'
 import { useApp } from '../../state/AppContext'
 import { useI18n } from '../../i18n/I18nContext'
 import { PixelIcon } from '../common/PixelIcon'
 import { PixelCheckbox } from '../common/PixelCheckbox'
 import { PixelSlider } from '../common/PixelSlider'
+import { PixelSelect } from '../common/PixelSelect'
 
 const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const
+const TAG_COLOR_SWATCHES = [
+  '#E65A5A',
+  '#4A9E5C',
+  '#4B7BEC',
+  '#D98B2B',
+  '#9B59B6',
+  '#2D98DA',
+  '#E0569C',
+  '#5C6B73',
+] as const
 
 interface AnimationSettingsModalProps {
   open: boolean
@@ -37,6 +49,14 @@ interface AnimationSettingsModalProps {
   ) => void
   onUpdateOnionSkin: (patch: Partial<OnionSkinConfig>) => void
   onOpenLinkCelModal?: () => void
+  onSetShowAnimationTags?: (show: boolean) => void
+  onSetActiveTagId?: (tagId: string | null) => void
+  onAddAnimationTag?: (tag?: Partial<Omit<AnimationTag, 'id'>>) => void
+  onUpdateAnimationTag?: (
+    tagId: string,
+    patch: Partial<Omit<AnimationTag, 'id'>>
+  ) => void
+  onDeleteAnimationTag?: (tagId: string) => void
 }
 
 /**
@@ -67,6 +87,11 @@ export function AnimationSettingsModal({
   onApplyBatchDuration,
   onUpdateOnionSkin,
   onOpenLinkCelModal,
+  onSetShowAnimationTags,
+  onSetActiveTagId,
+  onAddAnimationTag,
+  onUpdateAnimationTag,
+  onDeleteAnimationTag,
 }: AnimationSettingsModalProps) {
   const { reducedMotion } = useApp()
   const { t } = useI18n()
@@ -104,6 +129,7 @@ export function AnimationSettingsModal({
     let independentCount = 0
     let linkedCount = 0
     for (const layer of layers) {
+      if (isGroupLayer(layer)) continue
       for (const frame of timeline.frames) {
         const kind = getCellStateKind(
           timeline.cels,
@@ -449,7 +475,206 @@ export function AnimationSettingsModal({
                 )}
               </section>
 
-              {/* Group 4: Linked Cels & Timeline Info */}
+              {/* Group 4: Animation Tags (Toggle ON/OFF from Timeline Settings + CRUD) */}
+              <section
+                className="pixel-card p-3 space-y-2.5"
+                data-testid="anim-settings-tags-group"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-[var(--accent-primary)] flex items-center gap-1.5">
+                    <PixelIcon name="tag" size={12} />
+                    <span>アニメーションタグ</span>
+                  </div>
+                  {onAddAnimationTag && (
+                    <button
+                      type="button"
+                      onClick={() => onAddAnimationTag()}
+                      className="pixel-btn pixel-btn-teal min-h-[32px] px-2.5 text-[11px] font-bold flex items-center gap-1"
+                      data-testid="add-animation-tag-btn"
+                    >
+                      <PixelIcon name="plus" size={11} />
+                      <span>+ タグ追加</span>
+                    </button>
+                  )}
+                </div>
+
+                {onSetShowAnimationTags && (
+                  <PixelCheckbox
+                    checked={Boolean(timeline.showAnimationTags)}
+                    onChange={(v) => onSetShowAnimationTags(v)}
+                    label="タイムラインにアニメーションタグを表示"
+                    testId="show-animation-tags-checkbox"
+                  />
+                )}
+
+                {(timeline.tags?.length ?? 0) === 0 ? (
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    タグはまだありません。「+ タグ追加」や Aseprite 読み込みで設定できます。
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(timeline.tags ?? []).map((tag) => {
+                      const isTagActive = timeline.activeTagId === tag.id
+                      const dirOptions = [
+                        { value: 'forward' as const, label: t('dirForward') },
+                        { value: 'reverse' as const, label: t('dirReverse') },
+                        { value: 'pingpong' as const, label: t('dirPingpong') },
+                      ]
+                      return (
+                        <div
+                          key={tag.id}
+                          className={`p-2 border-2 space-y-2 ${
+                            isTagActive
+                              ? 'bg-[var(--bg-panel)] border-[var(--accent-primary)]'
+                              : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)]'
+                          }`}
+                          data-testid={`anim-tag-editor-${tag.id}`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="w-3.5 h-3.5 border border-[var(--border-strong)] shrink-0"
+                              style={{ backgroundColor: tag.color }}
+                            />
+                            <input
+                              type="text"
+                              value={tag.name}
+                              onChange={(e) =>
+                                onUpdateAnimationTag?.(tag.id, {
+                                  name: e.target.value,
+                                })
+                              }
+                              className="flex-1 min-w-0 min-h-[32px] px-2 text-xs font-bold pixel-input"
+                              placeholder="Tag"
+                              data-testid={`anim-tag-name-input-${tag.id}`}
+                            />
+                            {onSetActiveTagId && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSetActiveTagId(isTagActive ? null : tag.id)
+                                }
+                                className={`min-h-[32px] px-2 text-[11px] font-bold ${
+                                  isTagActive
+                                    ? 'pixel-btn pixel-btn-active'
+                                    : 'pixel-btn'
+                                }`}
+                                data-testid={`anim-tag-select-btn-${tag.id}`}
+                              >
+                                {isTagActive ? '範囲再生中' : '範囲再生'}
+                              </button>
+                            )}
+                            {onDeleteAnimationTag && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteAnimationTag(tag.id)}
+                                className="pixel-btn pixel-btn-danger min-w-[32px] min-h-[32px] flex items-center justify-center"
+                                aria-label="タグを削除"
+                                data-testid={`anim-tag-delete-btn-${tag.id}`}
+                              >
+                                <PixelIcon name="trash" size={12} />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="space-y-2 pt-0.5">
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="text-[var(--text-secondary)] font-bold">
+                                  開始フレーム
+                                </span>
+                                <span
+                                  className="font-mono font-bold text-[var(--text-primary)]"
+                                  data-testid={`anim-tag-from-value-${tag.id}`}
+                                >
+                                  #{tag.fromFrame + 1} / {timeline.frames.length}
+                                </span>
+                              </div>
+                              <PixelSlider
+                                min={1}
+                                max={Math.max(1, timeline.frames.length)}
+                                step={1}
+                                value={tag.fromFrame + 1}
+                                ariaLabel="開始フレーム"
+                                onChange={(val) =>
+                                  onUpdateAnimationTag?.(tag.id, {
+                                    fromFrame: val - 1,
+                                  })
+                                }
+                                testId={`anim-tag-from-slider-${tag.id}`}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="text-[var(--text-secondary)] font-bold">
+                                  終了フレーム
+                                </span>
+                                <span
+                                  className="font-mono font-bold text-[var(--text-primary)]"
+                                  data-testid={`anim-tag-to-value-${tag.id}`}
+                                >
+                                  #{tag.toFrame + 1} / {timeline.frames.length}
+                                </span>
+                              </div>
+                              <PixelSlider
+                                min={1}
+                                max={Math.max(1, timeline.frames.length)}
+                                step={1}
+                                value={tag.toFrame + 1}
+                                ariaLabel="終了フレーム"
+                                onChange={(val) =>
+                                  onUpdateAnimationTag?.(tag.id, {
+                                    toFrame: val - 1,
+                                  })
+                                }
+                                testId={`anim-tag-to-slider-${tag.id}`}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <span className="block text-[11px] font-bold text-[var(--text-secondary)]">
+                                再生方向
+                              </span>
+                              <PixelSelect<PlaybackDirection>
+                                value={tag.direction}
+                                options={dirOptions}
+                                onChange={(dir) =>
+                                  onUpdateAnimationTag?.(tag.id, {
+                                    direction: dir,
+                                  })
+                                }
+                                ariaLabel="タグ再生方向"
+                                className="w-full"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1">
+                            {TAG_COLOR_SWATCHES.map((hex) => (
+                              <button
+                                key={hex}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateAnimationTag?.(tag.id, { color: hex })
+                                }
+                                className={`w-5 h-5 border-2 ${
+                                  tag.color.toUpperCase() === hex.toUpperCase()
+                                    ? 'border-[var(--text-primary)] scale-110'
+                                    : 'border-[var(--border-subtle)]'
+                                }`}
+                                style={{ backgroundColor: hex }}
+                                aria-label={`Tag color ${hex}`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Group 5: Linked Cels & Timeline Info */}
               <section
                 className="pixel-card p-3 space-y-2"
                 data-testid="anim-settings-link-timeline-group"

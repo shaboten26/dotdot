@@ -22,7 +22,7 @@ import { ConfirmDialog } from '../components/common/Modal'
 import { PixelIcon, PixelLoadingIndicator } from '../components/common/PixelIcon'
 import { UnifiedExportModal } from '../components/editor/UnifiedExportModal'
 import { ExportSpriteSheetModal } from '../components/editor/ExportSpriteSheetModal'
-import { ExportAsepriteModal } from '../components/common/AsepriteModals'
+import { ExportDotdotModal } from '../components/common/AsepriteModals'
 import { WebRtcShareModal } from '../components/common/WebRtcShareModal'
 import { sortProjectsByGalleryMode } from '../utils/gallerySort'
 import {
@@ -65,7 +65,11 @@ export function ProjectDetailPage() {
   const [nameDraft, setNameDraft] = useState('')
   const [exportOpen, setExportOpen] = useState(false)
   const [exportSpriteOpen, setExportSpriteOpen] = useState(false)
-  const [exportAseOpen, setExportAseOpen] = useState(false)
+  const [exportDotdotOpen, setExportDotdotOpen] = useState(false)
+  const [historyCounts, setHistoryCounts] = useState<{ undo: number; redo: number }>({
+    undo: 0,
+    redo: 0,
+  })
   const [webrtcShareOpen, setWebrtcShareOpen] = useState(false)
   const [animStepIdx, setAnimStepIdx] = useState(0)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
@@ -124,11 +128,16 @@ export function ProjectDetailPage() {
     }
 
     void (async () => {
-      const [full, est] = await Promise.all([
+      const [full, est, hist] = await Promise.all([
         loadProjectFull(id, db),
         estimateSingleProjectStorageBytes(id, db),
+        db.histories.get(id),
       ])
       if (cancelled) return
+      setHistoryCounts({
+        undo: hist?.undoStack?.length ?? 0,
+        redo: hist?.redoStack?.length ?? 0,
+      })
       if (full) {
         prefetchCacheRef.current.set(id, { full, est })
         setProject(full.project)
@@ -185,7 +194,7 @@ export function ProjectDetailPage() {
       setEditingName(false)
       setExportOpen(false)
       setExportSpriteOpen(false)
-      setExportAseOpen(false)
+      setExportDotdotOpen(false)
       setConfirmDeleteOpen(false)
       vtNavigate(`/project/${target.id}`)
     },
@@ -200,7 +209,7 @@ export function ProjectDetailPage() {
         editingName ||
         exportOpen ||
         exportSpriteOpen ||
-        exportAseOpen ||
+        exportDotdotOpen ||
         confirmDeleteOpen
       ) {
         return
@@ -222,7 +231,7 @@ export function ProjectDetailPage() {
     editingName,
     exportOpen,
     exportSpriteOpen,
-    exportAseOpen,
+    exportDotdotOpen,
     confirmDeleteOpen,
     prevProject,
     nextProject,
@@ -257,7 +266,7 @@ export function ProjectDetailPage() {
       editingName ||
       exportOpen ||
       exportSpriteOpen ||
-      exportAseOpen ||
+      exportDotdotOpen ||
       confirmDeleteOpen ||
       isViewportZoomed()
     ) {
@@ -755,12 +764,12 @@ export function ProjectDetailPage() {
               <button
                 type="button"
                 disabled={!timeline || layers.length === 0}
-                onClick={() => setExportAseOpen(true)}
+                onClick={() => setExportDotdotOpen(true)}
                 className="min-h-[42px] px-2.5 pixel-btn text-xs font-bold flex items-center justify-center gap-1.5 min-w-0"
-                data-testid="detail-export-aseprite-btn"
+                data-testid="detail-export-dotdot-btn"
               >
-                <PixelIcon name="aseprite" size={14} />
-                <span className="truncate">{t('exportAseprite')}</span>
+                <PixelIcon name="download" size={14} />
+                <span className="truncate">{t('exportDotdot')}</span>
               </button>
             </div>
 
@@ -869,6 +878,7 @@ export function ProjectDetailPage() {
         <UnifiedExportModal
           open={exportOpen}
           mode={isAnimationArtwork ? 'animation' : 'still'}
+          projectId={activeProject.id}
           projectName={activeProject.name}
           width={activeProject.width}
           height={activeProject.height}
@@ -878,12 +888,15 @@ export function ProjectDetailPage() {
           frames={timeline?.frames}
           cels={timeline?.cels}
           celBuffers={timeline?.celBuffers}
+          tags={timeline?.tags ?? activeProject.tags}
+          activeTagId={timeline?.activeTagId ?? activeProject.activeTagId}
           defaultDirection={timeline?.playbackDirection}
           defaultLoop={timeline?.loopPlayback}
           checkerDark={settings.checkerboardDark}
           onClose={() => setExportOpen(false)}
           onDownloaded={() => showToast(t('toastExportedFile'), 'success')}
           onShared={() => showToast(t('toastSharedFile'), 'success')}
+          onError={(msg) => showToast(msg, 'error')}
         />
 
         {timeline && layers.length > 0 && (
@@ -908,20 +921,34 @@ export function ProjectDetailPage() {
               />
             )}
 
-            <ExportAsepriteModal
-              open={exportAseOpen}
-              onClose={() => setExportAseOpen(false)}
+            <ExportDotdotModal
+              open={exportDotdotOpen}
+              onClose={() => setExportDotdotOpen(false)}
+              projectId={activeProject.id}
               projectName={activeProject.name}
               width={activeProject.width}
               height={activeProject.height}
+              palette={activeProject.palette}
+              layers={layers}
               layerMetas={layers}
               frames={timeline.frames}
               cels={timeline.cels}
               celBuffers={timeline.celBuffers}
-              fallbackSingleFrameLayers={layers}
-              palette={activeProject.palette}
-              paletteColors={activeProject.palette.colors}
-              onExported={() => showToast(t('toastExportedAseprite'), 'success')}
+              tags={timeline.tags ?? activeProject.tags}
+              showAnimationTags={
+                timeline.showAnimationTags ?? activeProject.showAnimationTags
+              }
+              activeTagId={timeline.activeTagId ?? activeProject.activeTagId}
+              activeLayerId={activeProject.activeLayerId}
+              activeFrameId={timeline.activeFrameId}
+              selectedColorIndex={activeProject.selectedColorIndex}
+              defaultDirection={timeline.playbackDirection}
+              defaultLoop={timeline.loopPlayback}
+              undoCount={historyCounts.undo}
+              redoCount={historyCounts.redo}
+              onExported={() => showToast(t('toastExportedDotdot'), 'success')}
+              onShared={() => showToast(t('toastSharedFile'), 'success')}
+              onError={(msg) => showToast(msg, 'error')}
             />
           </>
         )}

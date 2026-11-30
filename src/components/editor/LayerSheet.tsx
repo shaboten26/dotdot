@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { BlendMode, LayerRuntime, ProjectPalette } from '../../types'
 import { MAX_LAYERS } from '../../engine/compositor'
+import {
+  getDescendantLayerIds,
+  getLayerDepth,
+  isGroupLayer,
+  isLayerHiddenByCollapsedGroup,
+  type LayerTreeDropPosition,
+} from '../../engine/layerGroup'
 import { ALL_BLEND_MODES } from '../../state/useEditorController'
 import { Modal } from '../common/Modal'
 import { PixelIcon } from '../common/PixelIcon'
@@ -43,6 +50,14 @@ interface LayerSheetProps {
   onMergeSelectedLayers: () => void
   onDeleteSelectedLayers: () => void
   onAddLayer: () => void
+  onAddLayerGroup?: () => void
+  onToggleGroupCollapsed?: (groupId: string) => void
+  onSetLayerParentGroup?: (layerId: string, parentGroupId: string | null) => void
+  onMoveLayerByTreeDrop?: (
+    draggingId: string,
+    targetId: string,
+    position: LayerTreeDropPosition
+  ) => void
   onDuplicateLayer: (id: string) => void
   onDeleteLayer: (id: string) => void
   onMergeDown: (id: string) => void
@@ -98,6 +113,10 @@ export function LayerPanelContent({
   onMergeSelectedLayers,
   onDeleteSelectedLayers,
   onAddLayer,
+  onAddLayerGroup,
+  onToggleGroupCollapsed,
+  onSetLayerParentGroup,
+  onMoveLayerByTreeDrop,
   onDuplicateLayer,
   onDeleteLayer,
   onMergeDown,
@@ -112,11 +131,15 @@ export function LayerPanelContent({
   const { t } = useI18n()
   const { reducedMotion } = useApp()
 
-  const displayLayers = [...layers].reverse()
+  const allDisplayLayers = [...layers].reverse()
+  const displayLayers = allDisplayLayers.filter(
+    (l) => !isLayerHiddenByCollapsedGroup(l.id, layers)
+  )
   const displayIds = displayLayers.map((l) => l.id)
   const atMaxLayers = layers.length >= MAX_LAYERS
   const selectedSet = new Set(selectedLayerIds)
-  const checkedCount = displayLayers.filter((l) => selectedSet.has(l.id)).length
+  const checkedCount = allDisplayLayers.filter((l) => selectedSet.has(l.id)).length
+  const rasterLayerCount = layers.filter((l) => !isGroupLayer(l)).length
 
   const [menuLayerId, setMenuLayerId] = useState<string | null>(null)
   const [batchMenuOpen, setBatchMenuOpen] = useState(false)
@@ -135,23 +158,63 @@ export function LayerPanelContent({
     }
   }, [renamingId])
 
+  const effectiveScopeId =
+    reorderScopeId ??
+    (sidebarFullHeight
+      ? 'pc-sidebar-layers'
+      : compactInline
+        ? 'inline-layers'
+        : 'modal-layers')
+
   const { dragState, getItemProps, getHandleProps, shouldSuppressClick } =
     useLongPressReorder({
       ids: displayIds,
+      extraTargetIds: ['__root_out__'],
       enabled: menuLayerId === null && renamingId === null && layers.length > 1,
       axis: 'vertical',
-      scopeId:
-        reorderScopeId ??
-        (sidebarFullHeight
-          ? 'pc-sidebar-layers'
-          : compactInline
-            ? 'inline-layers'
-            : 'modal-layers'),
+      scopeId: effectiveScopeId,
+      isGroupItem: (id) => {
+        const found = layers.find((l) => l.id === id)
+        return Boolean(found && isGroupLayer(found))
+      },
+      onTreeDrop: onMoveLayerByTreeDrop
+        ? (draggingId, overId, pos) => {
+            if (overId === '__root_out__') {
+              onMoveLayerByTreeDrop(draggingId, '__root_out__', 'root-out')
+              return
+            }
+            onMoveLayerByTreeDrop(draggingId, overId, pos)
+          }
+        : undefined,
       onReorder: (nextTopToBottomIds) => {
-        onReorderLayers([...nextTopToBottomIds].reverse())
+        // Expand any collapsed group's hidden descendants right after the group header in top-to-bottom order
+        const visibleSet = new Set(nextTopToBottomIds)
+        const expandedTopDown: string[] = []
+        for (const id of nextTopToBottomIds) {
+          expandedTopDown.push(id)
+          const item = layers.find((l) => l.id === id)
+          if (item && isGroupLayer(item) && item.collapsed) {
+            const hiddenChildren = allDisplayLayers.filter(
+              (c) =>
+                !visibleSet.has(c.id) &&
+                getDescendantLayerIds(item.id, layers).includes(c.id)
+            )
+            for (const hc of hiddenChildren) {
+              expandedTopDown.push(hc.id)
+            }
+          }
+        }
+        onReorderLayers([...expandedTopDown].reverse())
       },
       scrollContainerRef: listScrollRef,
     })
+
+  const draggingLayerObj = dragState
+    ? layers.find((l) => l.id === dragState.draggingId) ?? null
+    : null
+  const showRootOutDropZone = Boolean(
+    dragState && draggingLayerObj?.parentId && onMoveLayerByTreeDrop
+  )
 
   const blendOptions = ALL_BLEND_MODES.map((bm) => ({
     value: bm,
@@ -198,6 +261,19 @@ export function LayerPanelContent({
             </span>
           </button>
 
+          {onAddLayerGroup && (
+            <button
+              type="button"
+              disabled={atMaxLayers}
+              onClick={onAddLayerGroup}
+              className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center gap-1.5"
+              data-testid="add-layer-group-btn"
+            >
+              <PixelIcon name="folder" size={14} />
+              <span>+ グループ</span>
+            </button>
+          )}
+
           {onAddFirstAnimationFrame && (
             <button
               type="button"
@@ -205,8 +281,9 @@ export function LayerPanelContent({
               className="pixel-btn pixel-btn-teal min-h-[38px] px-3 text-xs font-bold flex items-center gap-1.5"
               data-testid="add-first-frame-btn"
             >
+              <PixelIcon name="plus" size={12} />
               <PixelIcon name="film" size={14} />
-              <span>+ フレーム追加</span>
+              <span>{t('frameAddShort')}</span>
             </button>
           )}
         </div>
@@ -345,14 +422,27 @@ export function LayerPanelContent({
           {displayLayers.map((layer) => {
             const isSelected = layer.id === activeLayerId
             const isChecked = selectedSet.has(layer.id)
+            const isGroup = isGroupLayer(layer)
+            const depth = getLayerDepth(layer.id, layers)
             const bottomUpIdx = layers.findIndex((l) => l.id === layer.id)
-            const isBottomLayer = bottomUpIdx <= 0
+            const hasLowerSiblingInSameScope = layers
+              .slice(0, bottomUpIdx)
+              .some(
+                (cand) =>
+                  !isGroupLayer(cand) &&
+                  (cand.parentId ?? null) === (layer.parentId ?? null)
+              )
+            const isBottomLayer = !hasLowerSiblingInSameScope
             const menuOpen = menuLayerId === layer.id
             const isDraggingThis = dragState?.draggingId === layer.id
             const isDropTarget =
               dragState !== null &&
               dragState.overId === layer.id &&
               dragState.draggingId !== layer.id
+            const dropPos = isDropTarget
+              ? dragState?.dropPosition ?? 'before'
+              : null
+            const isDropInsideGroup = isDropTarget && isGroup && dropPos === 'inside'
             const hasOffset =
               (layer.offsetX ?? 0) !== 0 || (layer.offsetY ?? 0) !== 0
 
@@ -361,19 +451,33 @@ export function LayerPanelContent({
                 key={layer.id}
                 {...getItemProps(layer.id)}
                 className={`relative border-2 transition-colors ${
-                  isDropTarget
-                    ? 'border-[var(--accent-teal)] outline-2 outline-dashed outline-[var(--accent-teal)] bg-[var(--bg-panel)]'
-                    : isSelected
-                      ? 'bg-[var(--bg-panel)] border-[var(--accent-primary)]'
-                      : 'bg-[var(--bg-elevated)] border-[var(--border-pixel)]'
+                  isDropInsideGroup
+                    ? 'border-[var(--accent-amber)] outline-2 outline-dashed outline-[var(--accent-amber)] bg-[var(--bg-panel)]'
+                    : isDropTarget
+                      ? 'border-[var(--accent-teal)] outline-2 outline-dashed outline-[var(--accent-teal)] bg-[var(--bg-panel)]'
+                      : isSelected
+                        ? 'bg-[var(--bg-panel)] border-[var(--accent-primary)]'
+                        : 'bg-[var(--bg-elevated)] border-[var(--border-pixel)]'
                 } ${isDraggingThis ? 'opacity-65' : ''}`}
                 data-testid={`layer-row-${layer.id}`}
+                data-layer-kind={isGroup ? 'group' : 'layer'}
+                data-drop-position={dropPos ?? undefined}
+                style={depth > 0 ? { marginLeft: `${Math.min(depth * 14, 56)}px` } : undefined}
               >
-                {isDropTarget && (
+                {isDropTarget && dropPos === 'before' && (
                   <div
                     className="h-1.5 w-full bg-[var(--accent-teal)]"
                     data-testid={`layer-drop-indicator-${layer.id}`}
                   />
+                )}
+                {isDropInsideGroup && (
+                  <div
+                    className="px-2 py-0.5 bg-[var(--accent-amber)] text-[var(--text-on-accent)] text-[10px] font-bold flex items-center gap-1"
+                    data-testid={`layer-drop-inside-badge-${layer.id}`}
+                  >
+                    <PixelIcon name="folderOpen" size={11} />
+                    <span>このグループに入れる</span>
+                  </div>
                 )}
 
                 <div
@@ -409,25 +513,44 @@ export function LayerPanelContent({
                     />
                   </div>
 
-                  {/* 1. Real Pixel Data Thumbnail */}
-                  <div className="relative shrink-0">
-                    <LayerBufferThumbnail
-                      layer={layer}
-                      palette={palette}
-                      canvasWidth={canvasWidth}
-                      canvasHeight={canvasHeight}
-                      checkerDark={checkerDark}
-                      size={compactInline ? 38 : 46}
-                    />
-                    {isSelected && (
-                      <span
-                        className="absolute -top-1 -left-1 w-3.5 h-3.5 bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border border-[var(--border-strong)] flex items-center justify-center"
-                        aria-hidden="true"
-                      >
-                        <PixelIcon name="check" size={9} />
-                      </span>
-                    )}
-                  </div>
+                  {/* 1. Real Pixel Data Thumbnail or Group Folder Toggle */}
+                  {isGroup ? (
+                    <button
+                      type="button"
+                      data-no-reorder="true"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onToggleGroupCollapsed?.(layer.id)
+                      }}
+                      className="pixel-btn min-w-[38px] min-h-[38px] flex items-center justify-center shrink-0 text-[var(--accent-primary)]"
+                      title={layer.collapsed ? 'グループを展開' : 'グループを折りたたむ'}
+                      data-testid={`group-collapse-btn-${layer.id}`}
+                    >
+                      <PixelIcon
+                        name={layer.collapsed ? 'folder' : 'folderOpen'}
+                        size={17}
+                      />
+                    </button>
+                  ) : (
+                    <div className="relative shrink-0">
+                      <LayerBufferThumbnail
+                        layer={layer}
+                        palette={palette}
+                        canvasWidth={canvasWidth}
+                        canvasHeight={canvasHeight}
+                        checkerDark={checkerDark}
+                        size={compactInline ? 38 : 46}
+                      />
+                      {isSelected && (
+                        <span
+                          className="absolute -top-1 -left-1 w-3.5 h-3.5 bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border border-[var(--border-strong)] flex items-center justify-center"
+                          aria-hidden="true"
+                        >
+                          <PixelIcon name="check" size={9} />
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {/* 2 & 3. Layer Name (Double-click on PC / Double-tap on Touch starts inline rename — NEVER starts drag!) + Auxiliary Metadata */}
                   <div className="flex-1 min-w-0 space-y-0.5">
@@ -657,15 +780,59 @@ export function LayerPanelContent({
                           />
                         </div>
 
-                        <PixelCheckbox
-                          checked={layer.clipping}
-                          disabled={isBottomLayer}
-                          onChange={(next) =>
-                            onUpdateLayer(layer.id, { clipping: next })
+                        {!isGroup && (
+                          <PixelCheckbox
+                            checked={layer.clipping}
+                            disabled={isBottomLayer}
+                            onChange={(next) =>
+                              onUpdateLayer(layer.id, { clipping: next })
+                            }
+                            label={t('clipping')}
+                            testId="toggle-clipping-btn"
+                          />
+                        )}
+
+                        {onSetLayerParentGroup && (() => {
+                          const descendantSet = isGroup
+                            ? new Set(getDescendantLayerIds(layer.id, layers))
+                            : new Set<string>()
+                          const candidateGroups = allDisplayLayers.filter(
+                            (g) =>
+                              isGroupLayer(g) &&
+                              g.id !== layer.id &&
+                              !descendantSet.has(g.id)
+                          )
+                          if (candidateGroups.length === 0 && !layer.parentId) {
+                            return null
                           }
-                          label={t('clipping')}
-                          testId="toggle-clipping-btn"
-                        />
+                          const groupOptions = [
+                            { value: '__none__', label: 'なし（ルート）' },
+                            ...candidateGroups.map((g) => ({
+                              value: g.id,
+                              label: `📁 ${g.name}`,
+                            })),
+                          ]
+                          return (
+                            <div className="space-y-1 pt-1">
+                              <span className="block text-xs font-bold text-[var(--text-secondary)]">
+                                所属グループ
+                              </span>
+                              <PixelSelect<string>
+                                value={layer.parentId ?? '__none__'}
+                                options={groupOptions}
+                                onChange={(val) =>
+                                  onSetLayerParentGroup(
+                                    layer.id,
+                                    val === '__none__' ? null : val
+                                  )
+                                }
+                                ariaLabel="所属グループ"
+                                className="w-full"
+                                testId={`layer-parent-group-select-${layer.id}`}
+                              />
+                            </div>
+                          )
+                        })()}
                       </div>
 
                       {/* Group B: Rename / Duplicate / Copy / Merge Down */}
@@ -702,31 +869,35 @@ export function LayerPanelContent({
                             <span className="truncate">{t('duplicateLayer')}</span>
                           </button>
 
-                          <button
-                            type="button"
-                            disabled={isBottomLayer}
-                            onClick={() => {
-                              onMergeDown(layer.id)
-                              setMenuLayerId(null)
-                            }}
-                            className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center gap-1.5"
-                            data-testid="merge-down-btn"
-                          >
-                            <PixelIcon name="merge" size={14} />
-                            <span className="truncate">{t('mergeDown')}</span>
-                          </button>
+                          {!isGroup && (
+                            <button
+                              type="button"
+                              disabled={isBottomLayer}
+                              onClick={() => {
+                                onMergeDown(layer.id)
+                                setMenuLayerId(null)
+                              }}
+                              className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center gap-1.5"
+                              data-testid="merge-down-btn"
+                            >
+                              <PixelIcon name="merge" size={14} />
+                              <span className="truncate">{t('mergeDown')}</span>
+                            </button>
+                          )}
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onCopyLayer(layer.id)
-                              setMenuLayerId(null)
-                            }}
-                            className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center gap-1.5"
-                          >
-                            <PixelIcon name="paste" size={14} />
-                            <span className="truncate">{t('copyLayer')}</span>
-                          </button>
+                          {!isGroup && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onCopyLayer(layer.id)
+                                setMenuLayerId(null)
+                              }}
+                              className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center gap-1.5"
+                            >
+                              <PixelIcon name="paste" size={14} />
+                              <span className="truncate">{t('copyLayer')}</span>
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -748,63 +919,93 @@ export function LayerPanelContent({
                           <PixelIcon name="move" size={14} />
                           <span>{t('moveLayerCanvas')}</span>
                         </button>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onFlipLayer(layer.id, 'horizontal')}
-                            className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center justify-center gap-1.5"
-                            data-testid="layer-flip-h-btn"
-                          >
-                            <PixelIcon name="flipH" size={14} />
-                            <span className="truncate">{t('flipH')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onFlipLayer(layer.id, 'vertical')}
-                            className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center justify-center gap-1.5"
-                            data-testid="layer-flip-v-btn"
-                          >
-                            <PixelIcon name="flipV" size={14} />
-                            <span className="truncate">{t('flipV')}</span>
-                          </button>
-                        </div>
+                        {!isGroup && (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onFlipLayer(layer.id, 'horizontal')}
+                              className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center justify-center gap-1.5"
+                              data-testid="layer-flip-h-btn"
+                            >
+                              <PixelIcon name="flipH" size={14} />
+                              <span className="truncate">{t('flipH')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onFlipLayer(layer.id, 'vertical')}
+                              className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center justify-center gap-1.5"
+                              data-testid="layer-flip-v-btn"
+                            >
+                              <PixelIcon name="flipV" size={14} />
+                              <span className="truncate">{t('flipV')}</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       {/* Group D: Clear & Delete */}
                       <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClearLayer(layer.id)
-                            setMenuLayerId(null)
-                          }}
-                          className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center justify-center gap-1.5"
-                          data-testid="clear-layer-btn"
-                        >
-                          <PixelIcon name="eraser" size={14} />
-                          <span className="truncate">{t('clearLayer')}</span>
-                        </button>
+                        {!isGroup && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClearLayer(layer.id)
+                              setMenuLayerId(null)
+                            }}
+                            className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center justify-center gap-1.5"
+                            data-testid="clear-layer-btn"
+                          >
+                            <PixelIcon name="eraser" size={14} />
+                            <span className="truncate">{t('clearLayer')}</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"
-                          disabled={layers.length <= 1}
+                          disabled={!isGroup && rasterLayerCount <= 1}
                           onClick={() => {
                             setMenuLayerId(null)
                             onDeleteLayer(layer.id)
                           }}
-                          className="pixel-btn pixel-btn-danger min-h-[38px] px-2.5 text-xs font-bold flex items-center justify-center gap-1.5"
+                          className={`pixel-btn pixel-btn-danger min-h-[38px] px-2.5 text-xs font-bold flex items-center justify-center gap-1.5 ${
+                            isGroup ? 'col-span-2' : ''
+                          }`}
                           data-testid="del-layer-btn"
                         >
                           <PixelIcon name="trash" size={14} />
-                          <span className="truncate">{t('deleteLayer')}</span>
+                          <span className="truncate">
+                            {isGroup ? 'グループ解除（中身を残す）' : t('deleteLayer')}
+                          </span>
                         </button>
                       </div>
                     </motion.div>
                   )}
                 </AnimatePresence>
+                {isDropTarget && dropPos === 'after' && (
+                  <div
+                    className="h-1.5 w-full bg-[var(--accent-teal)]"
+                    data-testid={`layer-drop-after-indicator-${layer.id}`}
+                  />
+                )}
               </div>
             )
           })}
+
+          {showRootOutDropZone && (
+            <div
+              data-reorder-id="__root_out__"
+              data-reorder-scope={effectiveScopeId}
+              className={`px-3 py-2 border-2 border-dashed text-xs font-bold flex items-center justify-center gap-1.5 select-none ${
+                dragState?.overId === '__root_out__'
+                  ? 'border-[var(--accent-teal)] bg-[var(--accent-teal)] text-[var(--accent-teal-fg)]'
+                  : 'border-[var(--border-pixel)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+              }`}
+              data-testid="layer-drop-root-out"
+            >
+              <PixelIcon name="layers" size={13} />
+              <span>ここへドロップでグループから出す</span>
+            </div>
+          )}
         </div>
     </div>
   )

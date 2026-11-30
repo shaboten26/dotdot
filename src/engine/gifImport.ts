@@ -27,6 +27,7 @@ import {
   isExactUniformBlockScale,
   type ScaleCandidate,
 } from './pngImport'
+import { MAX_CANVAS_SIZE } from './pixelBuffer'
 import { generateId } from '../utils/id'
 
 export const GIF_HARD_MAX_DIMENSION = 4096
@@ -738,7 +739,7 @@ function hasMultipleDistinctPixelsAcrossFrames(
  */
 export async function inspectGifForImport(
   gifBytes: Uint8Array,
-  maxCanvasSize = 256,
+  maxCanvasSize = MAX_CANVAS_SIZE,
   options?: DecodeGifOptions
 ): Promise<GifResolutionInspection> {
   const decoded = await decodeGifAnimation(gifBytes, options)

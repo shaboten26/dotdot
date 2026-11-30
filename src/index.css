@@ -654,28 +654,40 @@ input[type="number"],
   }
 }
 
-/* Crisp Retro Pixel Tutorial Spotlight (strictly zero box-shadow: stepped 2px outline blink) */
+/* Crisp Retro Pixel Tutorial Spotlight (strictly zero box-shadow: stepped 3px outline blink) */
 @keyframes pixel-tutorial-outline-blink {
   0%,
   100% {
-    outline: 3px solid var(--accent-teal);
+    outline: 3px solid var(--accent-amber);
     outline-offset: 2px;
   }
   50% {
-    outline: 3px solid var(--accent-amber);
+    outline: 3px solid var(--accent-teal);
     outline-offset: 4px;
   }
 }
 
 .tutorial-spotlight-btn {
+  animation: pixel-tutorial-outline-blink 800ms steps(2, end) infinite;
+  position: relative;
+  z-index: 65;
+}
+
+.tutorial-guide-card-glow {
+  border: 3px solid var(--accent-amber);
   animation: pixel-tutorial-outline-blink 900ms steps(2, end) infinite;
-  z-index: 25;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .tutorial-spotlight-btn {
     animation: none;
-    outline: 3px solid var(--accent-teal);
+    outline: 3px solid var(--accent-amber);
+    outline-offset: 2px;
+  }
+  .tutorial-guide-card-glow {
+    animation: none;
+    border: 3px solid var(--accent-amber);
+    outline: 2px solid var(--accent-teal);
     outline-offset: 2px;
   }
 }

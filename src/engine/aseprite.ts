@@ -2,12 +2,14 @@ import { unzlibSync, zlibSync } from 'fflate'
 import {
   MAX_OPAQUE_PALETTE_COLORS,
   TRANSPARENT_INDEX,
+  type AnimationTag,
   type BlendMode,
   type CelBufferRuntime,
   type CelMap,
   type FrameMeta,
   type LayerMeta,
   type LayerRuntime,
+  type PlaybackDirection,
   type ProjectPalette,
 } from '../types'
 import { hexToRgba, rgbaToHex } from './color'
@@ -17,7 +19,16 @@ import {
   normalizeProjectPalette,
 } from './indexedPalette'
 import { createPixelBuffer, MAX_CANVAS_SIZE } from './pixelBuffer'
-import { clampFrameDurationMs, makeCellKey } from './animation'
+import {
+  clampFrameDurationMs,
+  makeCellKey,
+  normalizeAnimationTags,
+} from './animation'
+import {
+  getLayerDepth,
+  isGroupLayer,
+  normalizeLayerTreeOrder,
+} from './layerGroup'
 
 export const ASE_FILE_MAGIC = 0xa5e0
 export const ASE_FRAME_MAGIC = 0xf1fa
@@ -65,7 +76,9 @@ export interface ParsedAsepriteDocument {
   cels: CelMap
   celBuffers: Record<string, CelBufferRuntime>
   palette: ProjectPalette
+  tags: AnimationTag[]
   tagNames: string[]
+  groupCount: number
   warnings: AsepriteWarningItem[]
   wasQuantized?: boolean
   originalOpaqueColorCount?: number
@@ -239,6 +252,7 @@ interface RawAseLayerEntry {
   name: string
   visible: boolean
   locked: boolean
+  collapsed: boolean
   opacity255: number
   blendModeNum: number
   childLevel: number
@@ -308,7 +322,9 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
 
   const rawLayers: RawAseLayerEntry[] = []
   const frames: FrameMeta[] = []
+  const rawTags: AnimationTag[] = []
   const tagNames: string[] = []
+  let pendingTagUserDataIndex = -1
   let sliceCount = 0
   let tilemapCount = 0
   let groupCount = 0
@@ -445,16 +461,22 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
 
         if (layerType === 1) groupCount++
         if (layerType === 2) tilemapCount++
-        if (layerType === 0 && !(blendModeNum in ASE_TO_DOTDOT_BLEND)) {
+        if (
+          (layerType === 0 || layerType === 1) &&
+          !(blendModeNum in ASE_TO_DOTDOT_BLEND)
+        ) {
           unsupportedBlendCount++
         }
 
         rawLayers.push({
           aseIndex: rawLayers.length,
           layerType,
-          name: name || `Layer ${rawLayers.length + 1}`,
+          name:
+            name ||
+            (layerType === 1 ? `Group ${groupCount}` : `Layer ${rawLayers.length + 1}`),
           visible: (flags & 1) !== 0,
           locked: (flags & 2) === 0,
+          collapsed: layerType === 1 ? (flags & 32) !== 0 : false,
           opacity255: layerOpacityValid ? opacity255 : 255,
           blendModeNum,
           childLevel,
@@ -568,22 +590,93 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
       } else if (chunkType === CHUNK_TAGS) {
         const numTags = r.u16()
         r.skip(8)
+        const startTagIdx = rawTags.length
         for (let ti = 0; ti < numTags && r.pos < chunkEnd; ti++) {
           if (r.pos + 17 > chunkEnd) break
-          r.skip(17)
+          const fromFrame = r.u16()
+          const toFrame = r.u16()
+          const loopDirRaw = r.u8()
+          const _repeat = r.u16()
+          void _repeat
+          r.skip(6)
+          const tr = r.u8()
+          const tg = r.u8()
+          const tb = r.u8()
+          r.skip(1)
+          let tName = `Tag ${rawTags.length + 1}`
           if (r.pos + 2 <= chunkEnd) {
-            tagNames.push(r.str())
+            const parsedName = r.str().trim()
+            if (parsedName) tName = parsedName
+          }
+          const direction: PlaybackDirection =
+            loopDirRaw === 1
+              ? 'reverse'
+              : loopDirRaw === 2 || loopDirRaw === 3
+                ? 'pingpong'
+                : 'forward'
+          const hasNonZeroRgb = tr !== 0 || tg !== 0 || tb !== 0
+          const fallbackColors = [
+            '#E65A5A',
+            '#4A9E5C',
+            '#4B7BEC',
+            '#D98B2B',
+            '#9B59B6',
+            '#2D98DA',
+          ]
+          const hexColor = hasNonZeroRgb
+            ? rgbaToHex({ r: tr, g: tg, b: tb }).toUpperCase()
+            : fallbackColors[rawTags.length % fallbackColors.length]!
+          tagNames.push(tName)
+          rawTags.push({
+            id: `ase-tag-${rawTags.length + 1}`,
+            name: tName,
+            fromFrame,
+            toFrame,
+            direction,
+            color: hexColor,
+          })
+        }
+        if (rawTags.length > startTagIdx) {
+          pendingTagUserDataIndex = startTagIdx
+        }
+      } else if (chunkType === CHUNK_USER_DATA) {
+        if (
+          pendingTagUserDataIndex >= 0 &&
+          pendingTagUserDataIndex < rawTags.length &&
+          r.pos + 4 <= chunkEnd
+        ) {
+          const udFlags = r.u32()
+          if ((udFlags & 1) !== 0 && r.pos + 2 <= chunkEnd) {
+            r.str() // user data text
+          }
+          if ((udFlags & 2) !== 0 && r.pos + 4 <= chunkEnd) {
+            const ur = r.u8()
+            const ug = r.u8()
+            const ub = r.u8()
+            const ua = r.u8()
+            if (ua > 0) {
+              rawTags[pendingTagUserDataIndex] = {
+                ...rawTags[pendingTagUserDataIndex]!,
+                color: rgbaToHex({ r: ur, g: ug, b: ub }).toUpperCase(),
+              }
+            }
+          }
+          pendingTagUserDataIndex++
+          if (pendingTagUserDataIndex >= rawTags.length) {
+            pendingTagUserDataIndex = -1
           }
         }
       } else if (chunkType === CHUNK_SLICE) {
+        pendingTagUserDataIndex = -1
         sliceCount++
       } else if (chunkType === CHUNK_TILESET) {
+        pendingTagUserDataIndex = -1
         tilemapCount++
       } else {
+        pendingTagUserDataIndex = -1
         void payloadLen
         void CHUNK_CEL_EXTRA
         void CHUNK_EXTERNAL_FILES
-        void CHUNK_USER_DATA
       }
 
       r.pos = chunkEnd
@@ -592,30 +685,58 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
     r.pos = frameEnd
   }
 
-  const groupVisibleStack: boolean[] = []
-  const imageLayerEntries: Array<{
+  // Reconstruct hierarchical Layer Groups (`layerType === 1`, `childLevel`) + Raster Layers (`layerType === 0`)!
+  const groupIdStack: string[] = []
+  const parsedNodeEntries: Array<{
     aseIndex: number
     meta: LayerMeta
   }> = []
 
   for (const rl of rawLayers) {
-    groupVisibleStack.length = rl.childLevel
-    const parentVisible = groupVisibleStack.every(Boolean)
-    const effectiveVis = parentVisible && rl.visible
+    const clampedChildLevel = Math.max(
+      0,
+      Math.min(rl.childLevel, groupIdStack.length)
+    )
+    groupIdStack.length = clampedChildLevel
+    const parentGroupId =
+      clampedChildLevel > 0 ? groupIdStack[clampedChildLevel - 1] ?? null : null
+    const dotBlend: BlendMode = ASE_TO_DOTDOT_BLEND[rl.blendModeNum] ?? 'normal'
+
     if (rl.layerType === 1) {
-      groupVisibleStack[rl.childLevel] = effectiveVis
+      const gid = `group-${parsedNodeEntries.length + 1}`
+      groupIdStack[clampedChildLevel] = gid
+      parsedNodeEntries.push({
+        aseIndex: rl.aseIndex,
+        meta: {
+          id: gid,
+          name: rl.name,
+          kind: 'group',
+          parentId: parentGroupId,
+          collapsed: rl.collapsed,
+          visible: rl.visible,
+          locked: rl.locked,
+          opacity: Math.max(0, Math.min(100, Math.round((rl.opacity255 / 255) * 100))),
+          blendMode: dotBlend,
+          clipping: false,
+          offsetX: 0,
+          offsetY: 0,
+          dataWidth: 1,
+          dataHeight: 1,
+        },
+      })
       continue
     }
     if (rl.layerType !== 0) {
       continue
     }
-    const dotBlend: BlendMode = ASE_TO_DOTDOT_BLEND[rl.blendModeNum] ?? 'normal'
-    imageLayerEntries.push({
+    parsedNodeEntries.push({
       aseIndex: rl.aseIndex,
       meta: {
-        id: `layer-${imageLayerEntries.length + 1}`,
+        id: `layer-${parsedNodeEntries.length + 1}`,
         name: rl.name,
-        visible: effectiveVis,
+        kind: 'layer',
+        parentId: parentGroupId,
+        visible: rl.visible,
         locked: rl.locked,
         opacity: Math.max(0, Math.min(100, Math.round((rl.opacity255 / 255) * 100))),
         blendMode: dotBlend,
@@ -628,12 +749,15 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
     })
   }
 
-  if (imageLayerEntries.length === 0) {
-    imageLayerEntries.push({
+  // Ensure at least 1 raster layer exists even if the file only had empty groups
+  if (!parsedNodeEntries.some((e) => e.meta.kind !== 'group')) {
+    parsedNodeEntries.push({
       aseIndex: 0,
       meta: {
         id: 'layer-1',
         name: 'Layer 1',
+        kind: 'layer',
+        parentId: null,
         visible: true,
         locked: false,
         opacity: 100,
@@ -647,15 +771,38 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
     })
   }
 
-  if (imageLayerEntries.length > MAX_LAYERS) {
+  if (parsedNodeEntries.length > MAX_LAYERS) {
     warnings.push({
       code: 'layer-limit-truncated',
-      detail: `${imageLayerEntries.length} → ${MAX_LAYERS}`,
+      detail: `${parsedNodeEntries.length} → ${MAX_LAYERS}`,
     })
-    imageLayerEntries.length = MAX_LAYERS
+    parsedNodeEntries.length = MAX_LAYERS
+    if (!parsedNodeEntries.some((e) => e.meta.kind !== 'group')) {
+      parsedNodeEntries[parsedNodeEntries.length - 1] = {
+        aseIndex: 0,
+        meta: {
+          id: 'layer-1',
+          name: 'Layer 1',
+          kind: 'layer',
+          parentId: null,
+          visible: true,
+          locked: false,
+          opacity: 100,
+          blendMode: 'normal',
+          clipping: false,
+          offsetX: 0,
+          offsetY: 0,
+          dataWidth: Math.min(MAX_CANVAS_SIZE, width),
+          dataHeight: Math.min(MAX_CANVAS_SIZE, height),
+        },
+      }
+    }
   }
 
-  if (groupCount > 0) warnings.push({ code: 'layer-groups-flattened', detail: `${groupCount}` })
+  const imageLayerEntries = parsedNodeEntries.filter(
+    (e) => e.meta.kind !== 'group'
+  )
+
   if (tilemapCount > 0) warnings.push({ code: 'tilemap-layers-skipped', detail: `${tilemapCount}` })
   if (unsupportedBlendCount > 0) {
     warnings.push({ code: 'unsupported-blend-mode', detail: `${unsupportedBlendCount}` })
@@ -663,7 +810,6 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
   if (bakedCelOpacityCount > 0) {
     warnings.push({ code: 'cel-opacity-baked', detail: `${bakedCelOpacityCount}` })
   }
-  if (tagNames.length > 0) warnings.push({ code: 'tags-ignored', detail: tagNames.join(', ') })
   if (sliceCount > 0) warnings.push({ code: 'slices-ignored', detail: `${sliceCount}` })
   if (sawIccProfile) warnings.push({ code: 'icc-profile-ignored', detail: 'ICC → sRGB' })
 
@@ -919,7 +1065,17 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
   }
 
   const firstFrameId = frames[0]!.id
-  const layers: LayerRuntime[] = imageLayerEntries.map(({ meta }) => {
+  const rawLayerRuntimes: LayerRuntime[] = parsedNodeEntries.map(({ meta }) => {
+    if (isGroupLayer(meta)) {
+      return {
+        ...meta,
+        offsetX: 0,
+        offsetY: 0,
+        dataWidth: 1,
+        dataHeight: 1,
+        data: createPixelBuffer(1, 1),
+      }
+    }
     const ref = cels[makeCellKey(meta.id, firstFrameId)]
     if (ref?.kind === 'cel' && celBuffers[ref.celId]) {
       const cb = celBuffers[ref.celId]!
@@ -942,6 +1098,10 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
     }
   })
 
+  // Normalize so every group header sits above its children in top-down UI (`children ... -> group` bottom-to-top)
+  const layers = normalizeLayerTreeOrder(rawLayerRuntimes)
+  const normalizedTags = normalizeAnimationTags(rawTags, frames.length)
+
   return {
     width,
     height,
@@ -955,7 +1115,9 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
     cels,
     celBuffers,
     palette: finalPalette,
+    tags: normalizedTags,
     tagNames,
+    groupCount,
     warnings,
     wasQuantized,
     originalOpaqueColorCount,
@@ -972,6 +1134,7 @@ export interface ExportAsepriteOptions {
   fallbackSingleFrameLayers?: readonly LayerRuntime[]
   palette?: ProjectPalette
   paletteColors?: readonly string[]
+  tags?: readonly AnimationTag[]
 }
 
 export interface ExportAsepriteResult {
@@ -1056,7 +1219,47 @@ export function encodeAsepriteBytes(
     fallbackSingleFrameLayers,
     palette: rawPalette,
     paletteColors,
+    tags: rawTags,
   } = options
+
+  // Build Aseprite pre-order bottom-to-top layer list where each Group header precedes its children (`childLevel = depth`)
+  const normalizedTree = normalizeLayerTreeOrder(layerMetas)
+  const childrenByParent = new Map<string | null, LayerMeta[]>()
+  for (const item of normalizedTree) {
+    if (isGroupLayer(item)) continue
+    const key = item.parentId ?? null
+    const list = childrenByParent.get(key) ?? []
+    list.push(item)
+    childrenByParent.set(key, list)
+  }
+  // Re-collect both groups and layers by parent in bottom-to-top order
+  const allChildrenByParent = new Map<string | null, LayerMeta[]>()
+  for (const item of normalizedTree) {
+    const key = item.parentId ?? null
+    // Note: in `normalizedTree`, children of `item` appeared BEFORE `item`, so iterating `normalizedTree` sees siblings in bottom-to-top order!
+    const list = allChildrenByParent.get(key) ?? []
+    list.push(item)
+    allChildrenByParent.set(key, list)
+  }
+  void childrenByParent
+
+  const aseOrderedLayers: Array<{ layer: LayerMeta; childLevel: number }> = []
+  const emitAseNode = (node: LayerMeta, depth: number) => {
+    aseOrderedLayers.push({ layer: node, childLevel: depth })
+    if (isGroupLayer(node)) {
+      const kids = allChildrenByParent.get(node.id) ?? []
+      for (const child of kids) {
+        emitAseNode(child, depth + 1)
+      }
+    }
+  }
+  for (const root of allChildrenByParent.get(null) ?? []) {
+    emitAseNode(root, getLayerDepth(root.id, normalizedTree))
+  }
+  const effectiveAseLayers =
+    aseOrderedLayers.length > 0
+      ? aseOrderedLayers
+      : layerMetas.map((l) => ({ layer: l, childLevel: 0 }))
 
   const frames: FrameMeta[] =
     rawFrames.length > 0 ? [...rawFrames] : [{ id: 'frame-1', durationMs: 100 }]
@@ -1178,30 +1381,74 @@ export function encodeAsepriteBytes(
       })
       chunkCount++
 
-      // 4. Layer Chunks (`0x2004`)
-      for (let lIdx = 0; lIdx < layerMetas.length; lIdx++) {
-        const layer = layerMetas[lIdx]!
+      // 4. Layer Chunks (`0x2004` — supports both Raster Layers `type=0` and Layer Groups `type=1` with `childLevel`)
+      for (let lIdx = 0; lIdx < effectiveAseLayers.length; lIdx++) {
+        const { layer, childLevel } = effectiveAseLayers[lIdx]!
+        const isGroup = isGroupLayer(layer)
         writeChunk(w, CHUNK_LAYER, (cw) => {
           let flags = 0
           if (layer.visible) flags |= 1
           if (!layer.locked) flags |= 2
+          if (isGroup && layer.collapsed) flags |= 32
           cw.u16(flags)
-          cw.u16(0)
-          cw.u16(0)
+          cw.u16(isGroup ? 1 : 0)
+          cw.u16(childLevel)
           cw.u16(0)
           cw.u16(0)
           cw.u16(DOTDOT_TO_ASE_BLEND[layer.blendMode] ?? 0)
           cw.u8(Math.max(0, Math.min(255, Math.round((layer.opacity / 100) * 255))))
           cw.zeros(3)
-          cw.str(layer.name || `Layer ${lIdx + 1}`)
+          cw.str(layer.name || (isGroup ? `Group ${lIdx + 1}` : `Layer ${lIdx + 1}`))
         })
         chunkCount++
       }
+
+      // 4b. Frame Tags Chunk (`0x2018` + `0x2020` User Data colors)
+      const validTags = normalizeAnimationTags(rawTags, frames.length)
+      if (validTags.length > 0) {
+        writeChunk(w, CHUNK_TAGS, (cw) => {
+          cw.u16(validTags.length)
+          cw.zeros(8)
+          for (const tag of validTags) {
+            cw.u16(tag.fromFrame)
+            cw.u16(tag.toFrame)
+            cw.u8(
+              tag.direction === 'reverse'
+                ? 1
+                : tag.direction === 'pingpong'
+                  ? 2
+                  : 0
+            )
+            cw.u16(0) // repeat = infinite
+            cw.zeros(6)
+            const rgb = hexToRgba(tag.color)
+            cw.u8(rgb.r)
+            cw.u8(rgb.g)
+            cw.u8(rgb.b)
+            cw.u8(0)
+            cw.str(tag.name || 'Tag')
+          }
+        })
+        chunkCount++
+
+        for (const tag of validTags) {
+          const rgb = hexToRgba(tag.color)
+          writeChunk(w, CHUNK_USER_DATA, (cw) => {
+            cw.u32(2) // flag 2 = has RGBA color
+            cw.u8(rgb.r)
+            cw.u8(rgb.g)
+            cw.u8(rgb.b)
+            cw.u8(255)
+          })
+          chunkCount++
+        }
+      }
     }
 
-    // 5. Cel Chunks (`0x2005`)
-    for (let lIdx = 0; lIdx < layerMetas.length; lIdx++) {
-      const layer = layerMetas[lIdx]!
+    // 5. Cel Chunks (`0x2005` — raster layers only)
+    for (let lIdx = 0; lIdx < effectiveAseLayers.length; lIdx++) {
+      const { layer } = effectiveAseLayers[lIdx]!
+      if (isGroupLayer(layer)) continue
       const ref = cels[makeCellKey(layer.id, frame.id)]
 
       if (ref?.kind === 'cel' && celBuffers[ref.celId]) {
@@ -1292,7 +1539,7 @@ export function encodeAsepriteBytes(
   return {
     bytes: w.toUint8Array(),
     frameCount: frames.length,
-    layerCount: layerMetas.length,
+    layerCount: effectiveAseLayers.length,
     linkedCelCount,
     hasClippingWarning,
   }

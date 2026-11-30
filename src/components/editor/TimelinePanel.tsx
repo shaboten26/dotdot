@@ -1,6 +1,11 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import type { LayerRuntime, PlaybackDirection, ProjectPalette } from '../../types'
+import type {
+  AnimationTag,
+  LayerRuntime,
+  PlaybackDirection,
+  ProjectPalette,
+} from '../../types'
 import {
   getCellStateKind,
   getCelReferenceCountMap,
@@ -8,6 +13,11 @@ import {
   makeCellKey,
   type TimelineState,
 } from '../../engine/animation'
+import {
+  getLayerDepth,
+  isGroupLayer,
+  isLayerHiddenByCollapsedGroup,
+} from '../../engine/layerGroup'
 import type {
   CelClipboardItem,
   OnionSkinConfig,
@@ -74,6 +84,15 @@ interface TimelinePanelProps {
   onSetPlaybackDirection: (dir: PlaybackDirection) => void
   onSetLoopPlayback: (loop: boolean) => void
   onUpdateOnionSkin: (patch: Partial<OnionSkinConfig>) => void
+  onToggleGroupCollapsed?: (groupId: string) => void
+  onSetShowAnimationTags?: (show: boolean) => void
+  onSetActiveTagId?: (tagId: string | null) => void
+  onAddAnimationTag?: (tag?: Partial<Omit<AnimationTag, 'id'>>) => void
+  onUpdateAnimationTag?: (
+    tagId: string,
+    patch: Partial<Omit<AnimationTag, 'id'>>
+  ) => void
+  onDeleteAnimationTag?: (tagId: string) => void
 }
 
 /**
@@ -123,6 +142,12 @@ export function TimelinePanel({
   onSetPlaybackDirection,
   onSetLoopPlayback,
   onUpdateOnionSkin,
+  onToggleGroupCollapsed,
+  onSetShowAnimationTags,
+  onSetActiveTagId,
+  onAddAnimationTag,
+  onUpdateAnimationTag,
+  onDeleteAnimationTag,
 }: TimelinePanelProps) {
   const { t } = useI18n()
   const { reducedMotion } = useApp()
@@ -144,7 +169,13 @@ export function TimelinePanel({
     [timeline.cels]
   )
 
-  const displayLayersTopDown = useMemo(() => [...layers].reverse(), [layers])
+  const displayLayersTopDown = useMemo(
+    () =>
+      [...layers]
+        .reverse()
+        .filter((l) => !isLayerHiddenByCollapsedGroup(l.id, layers)),
+    [layers]
+  )
 
   const activeCellState = getCellStateKind(
     timeline.cels,
@@ -225,6 +256,11 @@ export function TimelinePanel({
         onOpenLinkCelModal={
           onLinkCellToAny ? () => setLinkModalOpen(true) : undefined
         }
+        onSetShowAnimationTags={onSetShowAnimationTags}
+        onSetActiveTagId={onSetActiveTagId}
+        onAddAnimationTag={onAddAnimationTag}
+        onUpdateAnimationTag={onUpdateAnimationTag}
+        onDeleteAnimationTag={onDeleteAnimationTag}
       />
 
       {/* Retroactive Link-Cel Creation & Source Switching Modal */}
@@ -517,6 +553,66 @@ export function TimelinePanel({
         </div>
       </div>
 
+      {/* Optional Animation Tag Strip (hidden by default; shown when toggled ON in Timeline Settings!) */}
+      {timeline.showAnimationTags && (
+        <div
+          className="flex items-center gap-1 overflow-x-auto px-1.5 py-1 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] text-[11px]"
+          data-testid="timeline-animation-tags-bar"
+        >
+          <span className="inline-flex items-center gap-1 font-bold text-[var(--text-secondary)] shrink-0 pr-1">
+            <PixelIcon name="tag" size={11} />
+            <span>タグ:</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onSetActiveTagId?.(null)}
+            className={`min-h-[26px] px-2 font-bold shrink-0 ${
+              !timeline.activeTagId
+                ? 'pixel-btn pixel-btn-active'
+                : 'pixel-btn'
+            }`}
+            data-testid="timeline-tag-all-btn"
+          >
+            全体 (1-{timeline.frames.length})
+          </button>
+          {(timeline.tags ?? []).map((tag) => {
+            const isSelectedTag = timeline.activeTagId === tag.id
+            return (
+              <button
+                key={tag.id}
+                type="button"
+                onClick={() =>
+                  onSetActiveTagId?.(isSelectedTag ? null : tag.id)
+                }
+                className={`min-h-[26px] px-2 font-bold shrink-0 inline-flex items-center gap-1.5 ${
+                  isSelectedTag ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
+                }`}
+                data-testid={`timeline-tag-chip-${tag.id}`}
+              >
+                <span
+                  className="w-2.5 h-2.5 border border-[var(--border-strong)] inline-block shrink-0"
+                  style={{ backgroundColor: tag.color }}
+                />
+                <span>
+                  {tag.name} ({tag.fromFrame + 1}-{tag.toFrame + 1})
+                </span>
+              </button>
+            )
+          })}
+          {onAddAnimationTag && (
+            <button
+              type="button"
+              onClick={() => onAddAnimationTag()}
+              className="pixel-btn min-h-[26px] px-2 font-bold shrink-0 inline-flex items-center gap-1"
+              data-testid="timeline-quick-add-tag-btn"
+            >
+              <PixelIcon name="plus" size={10} />
+              <span>タグ</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Main Row 2: Easy-to-Read Layer × Frame Cel Matrix (compact height so canvas area stays generous) */}
       <div className="border-2 border-[var(--border-pixel)] bg-[var(--bg-elevated)] max-h-32 overflow-auto">
         <table className="w-full border-collapse text-xs">
@@ -571,10 +667,13 @@ export function TimelinePanel({
           <tbody>
             {displayLayersTopDown.map((layer) => {
               const isCurLayer = layer.id === activeLayerId
+              const isGroup = isGroupLayer(layer)
+              const depth = getLayerDepth(layer.id, layers)
               return (
                 <tr
                   key={layer.id}
                   className="border-b border-[var(--border-subtle)] last:border-b-0"
+                  data-layer-kind={isGroup ? 'group' : 'layer'}
                 >
                   <td
                     onClick={() => onSelectLayer(layer.id)}
@@ -584,7 +683,14 @@ export function TimelinePanel({
                         : 'bg-[var(--bg-surface)]'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 max-w-[130px]">
+                    <div
+                      className="flex items-center gap-1.5 max-w-[140px]"
+                      style={
+                        depth > 0
+                          ? { paddingLeft: `${Math.min(depth * 10, 32)}px` }
+                          : undefined
+                      }
+                    >
                       <button
                         type="button"
                         onClick={(e) => {
@@ -599,24 +705,58 @@ export function TimelinePanel({
                           size={13}
                         />
                       </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onUpdateLayer(layer.id, { locked: !layer.locked })
-                        }}
-                        className="opacity-85 hover:opacity-100 shrink-0"
-                      >
-                        <PixelIcon
-                          name={layer.locked ? 'lock' : 'unlock'}
-                          size={13}
-                        />
-                      </button>
+                      {isGroup ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onToggleGroupCollapsed?.(layer.id)
+                          }}
+                          className="text-[var(--accent-primary)] shrink-0"
+                          aria-label={layer.collapsed ? '展開' : '折りたたむ'}
+                        >
+                          <PixelIcon
+                            name={layer.collapsed ? 'folder' : 'folderOpen'}
+                            size={13}
+                          />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onUpdateLayer(layer.id, { locked: !layer.locked })
+                          }}
+                          className="opacity-85 hover:opacity-100 shrink-0"
+                        >
+                          <PixelIcon
+                            name={layer.locked ? 'lock' : 'unlock'}
+                            size={13}
+                          />
+                        </button>
+                      )}
                       <span className="truncate text-xs">{layer.name}</span>
                     </div>
                   </td>
 
                   {timeline.frames.map((f, fIdx) => {
+                    if (isGroup) {
+                      const isCurFrame = f.id === activeFrame.id
+                      return (
+                        <td
+                          key={`${layer.id}:${f.id}`}
+                          onClick={() => onSelectFrame(f.id)}
+                          className={`relative h-8 text-center border-r border-[var(--border-subtle)] cursor-pointer select-none bg-[var(--bg-surface)]/55 ${
+                            isCurFrame ? 'bg-[var(--bg-panel)]/70' : ''
+                          }`}
+                          data-testid={`cel-group-${layer.id}-${fIdx}`}
+                        >
+                          <span className="text-[10px] text-[var(--text-secondary)]">
+                            —
+                          </span>
+                        </td>
+                      )
+                    }
                     const ck = makeCellKey(layer.id, f.id)
                     const kind = getCellStateKind(
                       timeline.cels,

@@ -22,6 +22,7 @@ interface DrawButtonProps {
   activeHexColor: string
   isTransparentColor?: boolean
   checkerDark?: boolean
+  tutorialHighlight?: boolean
   onBeginDraw: () => void
   onEndDraw: () => void
   onCancelStep: () => void
@@ -46,6 +47,7 @@ export function DrawButton({
   activeHexColor,
   isTransparentColor = false,
   checkerDark = false,
+  tutorialHighlight = false,
   onBeginDraw,
   onEndDraw,
   onCancelStep,
@@ -137,7 +139,7 @@ export function DrawButton({
         }}
         className={`flex-1 w-full flex items-center justify-center gap-3 select-none ${
           isConfirmState ? 'pixel-draw-btn pixel-draw-btn-confirm' : 'pixel-draw-btn'
-        }`}
+        } ${tutorialHighlight ? 'tutorial-spotlight-btn' : ''}`}
         data-testid="draw-button"
       >
         {isConfirmState ? (

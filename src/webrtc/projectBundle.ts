@@ -16,8 +16,17 @@ import {
 } from '../db/indexedMigration'
 import { exportCompositePngBytes, MAX_LAYERS } from '../engine/compositor'
 import { normalizeProjectPalette } from '../engine/indexedPalette'
-import { createPixelBuffer, normalizeLayerGeometry } from '../engine/pixelBuffer'
-import { projectFrameLayers } from '../engine/animation'
+import {
+  createPixelBuffer,
+  MAX_CANVAS_SIZE,
+  normalizeLayerGeometry,
+} from '../engine/pixelBuffer'
+import {
+  DEFAULT_FRAME_DURATION_MS,
+  normalizeAnimationTags,
+  projectFrameLayers,
+} from '../engine/animation'
+import { isGroupLayer, normalizeLayerTreeOrder } from '../engine/layerGroup'
 import { generateId } from '../utils/id'
 
 export const SINGLE_ARTWORK_BUNDLE_FORMAT = 'dotdot-single-artwork-bundle'
@@ -212,34 +221,80 @@ export async function importSingleProjectBundleBytes(
     throw new Error('INVALID_BUNDLE: Missing manifest or project metadata')
   }
 
-  const manifest = JSON.parse(
-    strFromU8(manifestRaw)
-  ) as SingleArtworkBundleManifest
-  if (
-    manifest.format !== SINGLE_ARTWORK_BUNDLE_FORMAT ||
-    manifest.version !== SINGLE_ARTWORK_BUNDLE_VERSION
-  ) {
+  let manifest: SingleArtworkBundleManifest
+  try {
+    manifest = JSON.parse(
+      strFromU8(manifestRaw)
+    ) as SingleArtworkBundleManifest
+  } catch {
+    throw new Error('INVALID_BUNDLE: Corrupted manifest JSON')
+  }
+  if (!manifest || manifest.format !== SINGLE_ARTWORK_BUNDLE_FORMAT) {
     throw new Error('UNSUPPORTED_BUNDLE: Unsupported artwork bundle format')
   }
+  if (
+    typeof manifest.version !== 'number' ||
+    manifest.version > SINGLE_ARTWORK_BUNDLE_VERSION
+  ) {
+    throw new Error(
+      `UNSUPPORTED_BUNDLE_VERSION: Future bundle version (${String(manifest.version)})`
+    )
+  }
+  if (manifest.version < 1) {
+    throw new Error(
+      `UNSUPPORTED_BUNDLE_VERSION: Legacy bundle version (${String(manifest.version)})`
+    )
+  }
 
-  const parsedProj = JSON.parse(strFromU8(projectRaw)) as Omit<
-    ProjectRecord,
-    'thumbnailPng'
-  >
+  let parsedProj: Omit<ProjectRecord, 'thumbnailPng'>
+  try {
+    parsedProj = JSON.parse(strFromU8(projectRaw)) as Omit<
+      ProjectRecord,
+      'thumbnailPng'
+    >
+  } catch {
+    throw new Error('INVALID_BUNDLE: Corrupted project metadata JSON')
+  }
   if (
     !parsedProj ||
     typeof parsedProj.name !== 'string' ||
     typeof parsedProj.width !== 'number' ||
     typeof parsedProj.height !== 'number' ||
+    !Number.isInteger(parsedProj.width) ||
+    !Number.isInteger(parsedProj.height) ||
     parsedProj.width < 1 ||
-    parsedProj.width > 256 ||
+    parsedProj.width > MAX_CANVAS_SIZE ||
     parsedProj.height < 1 ||
-    parsedProj.height > 256 ||
+    parsedProj.height > MAX_CANVAS_SIZE ||
     !Array.isArray(parsedProj.layers) ||
     parsedProj.layers.length < 1 ||
     parsedProj.layers.length > MAX_LAYERS
   ) {
     throw new Error('INVALID_BUNDLE: Invalid project dimensions or layers')
+  }
+
+  const VALID_BLENDS = new Set([
+    'normal',
+    'multiply',
+    'screen',
+    'overlay',
+    'darken',
+    'lighten',
+    'add',
+    'difference',
+  ])
+  const seenLayerIds = new Set<string>()
+  for (const lm of parsedProj.layers) {
+    if (!lm || typeof lm.id !== 'string' || !lm.id.trim()) {
+      throw new Error('INVALID_BUNDLE: Layer missing valid ID')
+    }
+    if (seenLayerIds.has(lm.id)) {
+      throw new Error(`INVALID_BUNDLE: Duplicate layer ID ${lm.id}`)
+    }
+    seenLayerIds.add(lm.id)
+  }
+  if (!parsedProj.layers.some((l) => !isGroupLayer(l))) {
+    throw new Error('INVALID_BUNDLE: Project must contain at least 1 raster layer')
   }
 
   // Assign a fresh unique Project ID so receiving the same artwork multiple times never overwrites local work!
@@ -287,6 +342,23 @@ export async function importSingleProjectBundleBytes(
 
     const normalizedMeta: LayerMeta = {
       ...layerMeta,
+      name:
+        typeof layerMeta.name === 'string' && layerMeta.name.trim()
+          ? layerMeta.name.trim()
+          : 'Layer',
+      kind: isGroupLayer(layerMeta) ? 'group' : 'layer',
+      parentId: layerMeta.parentId ?? null,
+      collapsed: isGroupLayer(layerMeta) ? Boolean(layerMeta.collapsed) : undefined,
+      visible: layerMeta.visible !== false,
+      locked: Boolean(layerMeta.locked),
+      opacity:
+        typeof layerMeta.opacity === 'number' && Number.isFinite(layerMeta.opacity)
+          ? Math.max(0, Math.min(100, Math.round(layerMeta.opacity)))
+          : 100,
+      blendMode: VALID_BLENDS.has(layerMeta.blendMode)
+        ? layerMeta.blendMode
+        : 'normal',
+      clipping: isGroupLayer(layerMeta) ? false : Boolean(layerMeta.clipping),
       offsetX: geo.offsetX,
       offsetY: geo.offsetY,
       dataWidth: geo.dataWidth,
@@ -307,9 +379,14 @@ export async function importSingleProjectBundleBytes(
   const runtimeCelBuffers: Record<string, CelBufferRuntime> = {}
   const celManifestRaw = files['cels/manifest.json']
   if (celManifestRaw) {
-    const celMetaList = JSON.parse(
-      strFromU8(celManifestRaw)
-    ) as EncodedCelGeometryMeta[]
+    let celMetaList: EncodedCelGeometryMeta[]
+    try {
+      celMetaList = JSON.parse(
+        strFromU8(celManifestRaw)
+      ) as EncodedCelGeometryMeta[]
+    } catch {
+      throw new Error('INVALID_CEL_MANIFEST: Corrupted cel manifest JSON')
+    }
     if (!Array.isArray(celMetaList)) {
       throw new Error('INVALID_CEL_MANIFEST')
     }
@@ -357,23 +434,92 @@ export async function importSingleProjectBundleBytes(
 
   const undoBin = files['history/undo.bin']
   const redoBin = files['history/redo.bin']
-  const undoStack = undoBin ? decodeHistoryStack(undoBin, 1) : []
-  const redoStack = redoBin ? decodeHistoryStack(redoBin, 1) : []
+  let undoStack: ProjectHistoryRecord['undoStack'] = []
+  let redoStack: ProjectHistoryRecord['redoStack'] = []
+  try {
+    undoStack = undoBin ? decodeHistoryStack(undoBin, 1) : []
+    redoStack = redoBin ? decodeHistoryStack(redoBin, 1) : []
+  } catch {
+    throw new Error('CORRUPT_HISTORY_BIN: Corrupted Undo/Redo history data')
+  }
+
+  const sanitizedMetaTree = normalizeLayerTreeOrder(normalizedMetaList)
+  const sanitizedFrames =
+    Array.isArray(parsedProj.frames) && parsedProj.frames.length >= 1
+      ? parsedProj.frames.map((f, idx) => ({
+          id:
+            typeof f?.id === 'string' && f.id.trim()
+              ? f.id.trim()
+              : `frame-${idx + 1}`,
+          durationMs:
+            typeof f?.durationMs === 'number' && Number.isFinite(f.durationMs)
+              ? Math.max(10, Math.min(60000, Math.round(f.durationMs)))
+              : DEFAULT_FRAME_DURATION_MS,
+        }))
+      : [{ id: 'frame-1', durationMs: DEFAULT_FRAME_DURATION_MS }]
+
+  const sanitizedCels: Record<string, { kind: 'cel'; celId: string } | { kind: 'empty' }> = {}
+  if (parsedProj.cels && typeof parsedProj.cels === 'object') {
+    for (const [k, v] of Object.entries(parsedProj.cels)) {
+      if (v && v.kind === 'cel') {
+        if (typeof v.celId !== 'string' || !runtimeCelBuffers[v.celId]) {
+          throw new Error(`MISSING_CEL_BIN: Missing cel buffer ${String(v.celId)}`)
+        }
+        sanitizedCels[k] = { kind: 'cel', celId: v.celId }
+      } else {
+        sanitizedCels[k] = { kind: 'empty' }
+      }
+    }
+  }
+
+  const sanitizedTags = normalizeAnimationTags(
+    parsedProj.tags,
+    sanitizedFrames.length
+  )
+  const validActiveLayerId =
+    sanitizedMetaTree.some(
+      (l) => l.id === parsedProj.activeLayerId && !isGroupLayer(l)
+    )
+      ? parsedProj.activeLayerId
+      : (
+          sanitizedMetaTree.find((l) => !isGroupLayer(l)) ?? sanitizedMetaTree[0]!
+        ).id
+  const validActiveFrameId = sanitizedFrames.some(
+    (f) => f.id === parsedProj.activeFrameId
+  )
+    ? parsedProj.activeFrameId!
+    : sanitizedFrames[0]!.id
+  const validActiveTagId =
+    parsedProj.activeTagId &&
+    sanitizedTags.some((tg) => tg.id === parsedProj.activeTagId)
+      ? parsedProj.activeTagId
+      : null
+  const validSelectedColorIndex =
+    parsedProj.selectedColorIndex === -1
+      ? -1
+      : typeof parsedProj.selectedColorIndex === 'number' &&
+          Number.isFinite(parsedProj.selectedColorIndex)
+        ? Math.max(
+            0,
+            Math.min(
+              normalizedPalette.colors.length - 1,
+              Math.trunc(parsedProj.selectedColorIndex)
+            )
+          )
+        : 0
 
   const thumbLayers =
-    Array.isArray(parsedProj.frames) &&
-    parsedProj.frames.length >= 1 &&
-    parsedProj.cels &&
-    Object.keys(runtimeCelBuffers).length > 0
+    Object.keys(runtimeCelBuffers).length > 0 &&
+    Object.keys(sanitizedCels).length > 0
       ? projectFrameLayers(
-          normalizedMetaList,
-          parsedProj.cels,
+          sanitizedMetaTree,
+          sanitizedCels,
           runtimeCelBuffers,
-          parsedProj.frames[0]!.id,
+          sanitizedFrames[0]!.id,
           parsedProj.width,
           parsedProj.height
         )
-      : runtimeLayersForThumb
+      : normalizeLayerTreeOrder(runtimeLayersForThumb)
 
   const { png: thumbnailPng } = exportCompositePngBytes(
     thumbLayers,
@@ -395,7 +541,15 @@ export async function importSingleProjectBundleBytes(
     name: parsedProj.name.trim() || 'Shared Artwork',
     pixelFormat: 'indexed-v1',
     palette: normalizedPalette,
-    layers: normalizedMetaList,
+    selectedColorIndex: validSelectedColorIndex,
+    layers: sanitizedMetaTree,
+    activeLayerId: validActiveLayerId,
+    frames: sanitizedFrames,
+    cels: sanitizedCels,
+    activeFrameId: validActiveFrameId,
+    tags: sanitizedTags,
+    showAnimationTags: Boolean(parsedProj.showAnimationTags),
+    activeTagId: validActiveTagId,
     thumbnailPng,
     order: minOrder - 1,
     createdAt: parsedProj.createdAt || now,

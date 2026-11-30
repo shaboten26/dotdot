@@ -45,8 +45,8 @@ export type SeamlessWrapMode = 'none' | 'horizontal' | 'vertical' | 'both'
 export interface StampAsset {
   id: string
   name: string
-  width: number // 1..256
-  height: number // 1..256
+  width: number // 1..512
+  height: number // 1..512
   /** Raw RGBA bytes of length `width * height * 4` */
   data: Uint8Array
   order: number
@@ -129,6 +129,12 @@ export type ResizeAnchor =
 export interface LayerMeta {
   id: string
   name: string
+  /** `'layer'` (default raster layer) or `'group'` (folder container for child layers/groups) */
+  kind?: 'layer' | 'group'
+  /** Optional parent group ID (`kind === 'group'`) */
+  parentId?: string | null
+  /** True when a `'group'` folder row is collapsed in the Layer/Timeline UI */
+  collapsed?: boolean
   visible: boolean
   locked?: boolean
   opacity: number // 0 - 100
@@ -165,6 +171,21 @@ export interface LayerRuntime extends LayerMeta {
  * - Cels support Empty (`null` / `{ kind: 'empty' }`), Independent (unique `celId`), and Linked (shared `celId` across multiple frames of a layer).
  */
 export type PlaybackDirection = 'forward' | 'reverse' | 'pingpong'
+
+/**
+ * Named frame-range Animation Tag (compatible with Aseprite `0x2018` Frame Tags):
+ * - `fromFrame` / `toFrame`: 0-based inclusive frame indices (`0 <= fromFrame <= toFrame < frames.length`)
+ * - Hidden on the timeline by default unless `showAnimationTags` is toggled ON in Animation Settings!
+ */
+export interface AnimationTag {
+  id: string
+  name: string
+  fromFrame: number
+  toFrame: number
+  direction: PlaybackDirection
+  /** `#RRGGBB` tag badge color */
+  color: string
+}
 
 export interface FrameMeta {
   id: string
@@ -256,8 +277,8 @@ export interface ProjectMigrationReport {
 export interface ProjectRecord {
   id: string
   name: string
-  width: number // 1..256
-  height: number // 1..256
+  width: number // 1..512
+  height: number // 1..512
   /** Storage pixel format: `'indexed-v1'` (1 byte/pixel `0..254` opaque + `255` transparent); undefined on pre-migration RGBA records */
   pixelFormat?: 'indexed-v1'
   migrationReport?: ProjectMigrationReport
@@ -271,6 +292,12 @@ export interface ProjectRecord {
   defaultFrameDurationMs?: number
   playbackDirection?: PlaybackDirection
   loopPlayback?: boolean
+  /** Named Animation Tags (`fromFrame .. toFrame`) */
+  tags?: AnimationTag[]
+  /** Whether the Animation Tag bar is visible in the Timeline (default `false` so timeline stays clean unless enabled in Settings) */
+  showAnimationTags?: boolean
+  /** Optional currently focused Animation Tag ID for scoped preview playback */
+  activeTagId?: string | null
   palette: ProjectPalette
   selectedColorIndex: number // -1 for Transparent slot, or 0..colors.length-1
   order: number
@@ -602,6 +629,9 @@ export interface TimelineSnapshot {
   frames: FrameMeta[]
   cels: CelMap
   activeFrameId: string
+  tags?: AnimationTag[]
+  showAnimationTags?: boolean
+  activeTagId?: string | null
   celBuffers: Array<{
     id: string
     offsetX: number

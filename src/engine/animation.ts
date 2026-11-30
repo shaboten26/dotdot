@@ -1,5 +1,6 @@
 import {
   TRANSPARENT_INDEX,
+  type AnimationTag,
   type CelBufferRuntime,
   type CelMap,
   type CelRef,
@@ -18,6 +19,15 @@ export const SHORT_GIF_FRAME_WARNING_MS = 20
 
 export type CellStateKind = 'empty' | 'independent' | 'linked'
 
+export const DEFAULT_TAG_COLORS: ReadonlyArray<string> = [
+  '#578A75',
+  '#7B62AD',
+  '#BE626C',
+  '#BF8744',
+  '#4B7AA8',
+  '#8F3042',
+]
+
 export interface TimelineState {
   frames: FrameMeta[]
   cels: CelMap
@@ -26,6 +36,52 @@ export interface TimelineState {
   defaultFrameDurationMs: number
   playbackDirection: PlaybackDirection
   loopPlayback: boolean
+  /** Named frame-range Animation Tags (`0 <= fromFrame <= toFrame < frames.length`) */
+  tags?: AnimationTag[]
+  /** Whether Animation Tags are shown in the Timeline UI (default `false`; enabled via Animation Settings) */
+  showAnimationTags?: boolean
+  /** Optional focused Animation Tag ID for tag-scoped playback */
+  activeTagId?: string | null
+}
+
+export function normalizeAnimationTags(
+  rawTags: readonly AnimationTag[] | undefined,
+  frameCount: number
+): AnimationTag[] {
+  if (!Array.isArray(rawTags) || rawTags.length === 0) return []
+  const maxIdx = Math.max(0, frameCount - 1)
+  const seenIds = new Set<string>()
+  const result: AnimationTag[] = []
+  for (let i = 0; i < rawTags.length; i++) {
+    const t = rawTags[i]
+    if (!t) continue
+    const id =
+      typeof t.id === 'string' && t.id.trim() && !seenIds.has(t.id.trim())
+        ? t.id.trim()
+        : generateId('tag')
+    seenIds.add(id)
+    const rawFrom = Math.max(0, Math.min(maxIdx, Math.trunc(Number(t.fromFrame) || 0)))
+    const rawTo = Math.max(0, Math.min(maxIdx, Math.trunc(Number(t.toFrame) || 0)))
+    const fromFrame = Math.min(rawFrom, rawTo)
+    const toFrame = Math.max(rawFrom, rawTo)
+    const direction: PlaybackDirection =
+      t.direction === 'reverse' || t.direction === 'pingpong'
+        ? t.direction
+        : 'forward'
+    const color =
+      typeof t.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.color.trim())
+        ? t.color.trim().toUpperCase()
+        : DEFAULT_TAG_COLORS[i % DEFAULT_TAG_COLORS.length]!
+    result.push({
+      id,
+      name: (typeof t.name === 'string' && t.name.trim() ? t.name.trim() : `Tag ${result.length + 1}`).slice(0, 32),
+      fromFrame,
+      toFrame,
+      direction,
+      color,
+    })
+  }
+  return result
 }
 
 export function makeCellKey(layerId: string, frameId: string): string {
@@ -82,6 +138,9 @@ export function createSingleFrameTimelineFromLayers(
     defaultFrameDurationMs?: number
     playbackDirection?: PlaybackDirection
     loopPlayback?: boolean
+    tags?: readonly AnimationTag[]
+    showAnimationTags?: boolean
+    activeTagId?: string | null
   }
 ): TimelineState {
   const defaultDuration = clampFrameDurationMs(
@@ -92,6 +151,7 @@ export function createSingleFrameTimelineFromLayers(
   const celBuffers: Record<string, CelBufferRuntime> = {}
 
   for (const layer of layers) {
+    if (layer.kind === 'group') continue
     const celId = generateId('cel')
     celBuffers[celId] = {
       id: celId,
@@ -112,6 +172,9 @@ export function createSingleFrameTimelineFromLayers(
     defaultFrameDurationMs: defaultDuration,
     playbackDirection: options?.playbackDirection ?? 'forward',
     loopPlayback: options?.loopPlayback ?? true,
+    tags: normalizeAnimationTags(options?.tags, 1),
+    showAnimationTags: Boolean(options?.showAnimationTags),
+    activeTagId: options?.activeTagId ?? null,
   }
 }
 
@@ -179,6 +242,20 @@ export function projectFrameLayers(
   canvasHeight: number
 ): LayerRuntime[] {
   return layerMetas.map((meta) => {
+    if (meta.kind === 'group') {
+      return {
+        ...meta,
+        kind: 'group',
+        locked: Boolean(meta.locked),
+        collapsed: Boolean(meta.collapsed),
+        clipping: false,
+        offsetX: 0,
+        offsetY: 0,
+        dataWidth: 1,
+        dataHeight: 1,
+        data: createPixelBuffer(1, 1),
+      }
+    }
     const ref = cels[makeCellKey(meta.id, frameId)]
     if (ref?.kind === 'cel') {
       const cb = celBuffers[ref.celId]
@@ -468,6 +545,7 @@ export function insertNewFrame(
   const nextBuffers: Record<string, CelBufferRuntime> = { ...timeline.celBuffers }
 
   for (const layer of layerMetas) {
+    if (layer.kind === 'group') continue
     const dstKey = makeCellKey(layer.id, newFrameId)
     if (mode === 'empty' || !srcFrame) {
       nextCels[dstKey] = { kind: 'empty' }
@@ -495,12 +573,31 @@ export function insertNewFrame(
     }
   }
 
+  const adjustedTags = (timeline.tags ?? []).map((tag) => {
+    // Frame inserted at `insertAt` (right after `refIdx = insertAt - 1`):
+    // - Tags entirely before `insertAt` stay unchanged unless duplicating a frame inside/at end of tag
+    let nextFrom = tag.fromFrame
+    let nextTo = tag.toFrame
+    if (insertAt <= tag.fromFrame) {
+      nextFrom += 1
+      nextTo += 1
+    } else if (insertAt <= tag.toFrame || (mode !== 'empty' && refIdx === tag.toFrame)) {
+      nextTo += 1
+    }
+    return {
+      ...tag,
+      fromFrame: Math.max(0, Math.min(nextFrames.length - 1, nextFrom)),
+      toFrame: Math.max(0, Math.min(nextFrames.length - 1, nextTo)),
+    }
+  })
+
   return {
     ...timeline,
     frames: nextFrames,
     cels: nextCels,
     celBuffers: nextBuffers,
     activeFrameId: newFrameId,
+    tags: adjustedTags,
   }
 }
 
@@ -526,12 +623,37 @@ export function deleteFrameFromTimeline(
       ? nextFrames[Math.max(0, idx - 1)]!.id
       : timeline.activeFrameId
 
+  const nextTags: AnimationTag[] = []
+  for (const tag of timeline.tags ?? []) {
+    if (tag.fromFrame === idx && tag.toFrame === idx) {
+      // Single-frame tag deleted along with its only frame
+      continue
+    }
+    let nextFrom = tag.fromFrame
+    let nextTo = tag.toFrame
+    if (idx < tag.fromFrame) {
+      nextFrom -= 1
+      nextTo -= 1
+    } else if (idx <= tag.toFrame) {
+      nextTo -= 1
+    }
+    nextFrom = Math.max(0, Math.min(nextFrames.length - 1, nextFrom))
+    nextTo = Math.max(nextFrom, Math.min(nextFrames.length - 1, nextTo))
+    nextTags.push({ ...tag, fromFrame: nextFrom, toFrame: nextTo })
+  }
+  const nextActiveTagId =
+    timeline.activeTagId && nextTags.some((t) => t.id === timeline.activeTagId)
+      ? timeline.activeTagId
+      : null
+
   return {
     ...timeline,
     frames: nextFrames,
     cels: nextCels,
     celBuffers: pruneUnreferencedCelBuffers(nextCels, timeline.celBuffers),
     activeFrameId: nextActiveFrameId,
+    tags: nextTags,
+    activeTagId: nextActiveTagId,
   }
 }
 
@@ -575,6 +697,24 @@ export function computePlaybackFrameIndices(
     seq.push(0)
   }
   return seq
+}
+
+export function computeTagPlaybackFrameIndices(
+  frameCount: number,
+  tag: Pick<AnimationTag, 'fromFrame' | 'toFrame' | 'direction'>,
+  forSingleShotCycle = false
+): number[] {
+  const n = Math.max(0, Math.trunc(frameCount))
+  if (n <= 0) return []
+  const lo = Math.max(0, Math.min(n - 1, Math.min(tag.fromFrame, tag.toFrame)))
+  const hi = Math.max(lo, Math.min(n - 1, Math.max(tag.fromFrame, tag.toFrame)))
+  const subLen = hi - lo + 1
+  const localSeq = computePlaybackFrameIndices(
+    subLen,
+    tag.direction,
+    forSingleShotCycle
+  )
+  return localSeq.map((i) => lo + i)
 }
 
 export function resolveBatchDurationTargetFrameIds(

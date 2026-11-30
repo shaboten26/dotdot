@@ -8,7 +8,7 @@ import {
 import { buildPaletteRgbaLut } from './indexedPalette'
 
 export const MIN_CANVAS_SIZE = 1
-export const MAX_CANVAS_SIZE = 256
+export const MAX_CANVAS_SIZE = 512
 export { TRANSPARENT_INDEX }
 
 /**

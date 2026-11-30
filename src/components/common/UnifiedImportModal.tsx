@@ -16,6 +16,13 @@ import {
   type AsepriteWarningItem,
   type ParsedAsepriteDocument,
 } from '../../engine/aseprite'
+import {
+  importDotdotFileBytes,
+  inspectDotdotFileBytes,
+  isDotdotFileBytes,
+  type DotdotFileInspection,
+} from '../../engine/dotdotFile'
+import { isGroupLayer } from '../../engine/layerGroup'
 import { MAX_CANVAS_SIZE } from '../../engine/pixelBuffer'
 import { createImportedProject, generateId } from '../../db/database'
 import type { ProjectRecord } from '../../types'
@@ -31,7 +38,7 @@ export interface UnifiedImportModalProps {
   checkerDark?: boolean
   onCreatedProject?: (
     project: ProjectRecord,
-    detectedKind: 'png' | 'gif' | 'aseprite'
+    detectedKind: 'png' | 'gif' | 'aseprite' | 'dotdot'
   ) => void
   onError?: (msg: string) => void
 }
@@ -57,7 +64,11 @@ async function readFileBytes(file: File): Promise<Uint8Array> {
 export function detectArtworkFileKind(
   fileName: string,
   bytes: Uint8Array
-): 'png' | 'gif' | 'aseprite' | null {
+): 'png' | 'gif' | 'aseprite' | 'dotdot' | null {
+  // 0. Native `.dotdot` magic header (`DOTDOT01`)
+  if (isDotdotFileBytes(bytes)) {
+    return 'dotdot'
+  }
   // 1. Magic byte header signature (most reliable even if file was renamed!)
   if (
     bytes.length >= 8 &&
@@ -86,6 +97,7 @@ export function detectArtworkFileKind(
 
   // 2. Fallback to file extension
   const lower = fileName.trim().toLowerCase()
+  if (lower.endsWith('.dotdot')) return 'dotdot'
   if (lower.endsWith('.png')) return 'png'
   if (lower.endsWith('.gif')) return 'gif'
   if (lower.endsWith('.ase') || lower.endsWith('.aseprite')) return 'aseprite'
@@ -114,7 +126,7 @@ function formatAseWarning(item: AsepriteWarningItem): string {
     case 'layer-limit-truncated':
       return `レイヤー数が上限を超えるため (${item.detail}) 上限枚数まで読み込まれます。`
     case 'canvas-size-exceeded':
-      return `キャンバスサイズ (${item.detail}) がdotdotの上限 (256×256) を超えているため読み込めません。`
+      return `キャンバスサイズ (${item.detail}) がdotdotの上限 (${MAX_CANVAS_SIZE}×${MAX_CANVAS_SIZE}) を超えているため読み込めません。`
     case 'clipping-note':
       return item.detail
     case 'colors-quantized':
@@ -230,7 +242,7 @@ export function UnifiedImportModal({
   const [fileName, setFileName] = useState('')
   const [projectName, setProjectName] = useState('')
   const [detectedKind, setDetectedKind] = useState<
-    'png' | 'gif' | 'aseprite' | null
+    'png' | 'gif' | 'aseprite' | 'dotdot' | null
   >(null)
 
   const [pngInspection, setPngInspection] =
@@ -240,6 +252,9 @@ export function UnifiedImportModal({
   const [aseParsed, setAseParsed] = useState<ParsedAsepriteDocument | null>(
     null
   )
+  const [dotdotInspection, setDotdotInspection] =
+    useState<DotdotFileInspection | null>(null)
+  const [dotdotRawBytes, setDotdotRawBytes] = useState<Uint8Array | null>(null)
 
   const [selectedScale, setSelectedScale] = useState<number>(1)
   const [decoding, setDecoding] = useState(false)
@@ -255,6 +270,8 @@ export function UnifiedImportModal({
       setPngInspection(null)
       setGifInspection(null)
       setAseParsed(null)
+      setDotdotInspection(null)
+      setDotdotRawBytes(null)
       setSelectedScale(1)
       setDecoding(false)
       setDecodedFrameCount(0)
@@ -303,10 +320,17 @@ export function UnifiedImportModal({
 
       const cleanBaseName =
         file.name
-          .replace(/\.(png|gif|aseprite|ase)$/i, '')
+          .replace(/\.(png|gif|aseprite|ase|dotdot)$/i, '')
           .trim() || 'Imported Artwork'
 
-      if (kind === 'png') {
+      if (kind === 'dotdot') {
+        const info = inspectDotdotFileBytes(bytes)
+        setFileName(file.name)
+        setProjectName((info.projectName || cleanBaseName).slice(0, 48))
+        setDetectedKind('dotdot')
+        setDotdotInspection(info)
+        setDotdotRawBytes(bytes)
+      } else if (kind === 'png') {
         const res = inspectPngForImport(bytes, MAX_CANVAS_SIZE)
         setFileName(file.name)
         setProjectName(cleanBaseName.slice(0, 48))
@@ -342,8 +366,24 @@ export function UnifiedImportModal({
         setErrorMsg(t('importGifCancelledMsg'))
         return
       }
-      const msg =
+      const rawErrMsg =
         err instanceof Error ? err.message : t('unifiedImportUnsupportedErr')
+      let msg = rawErrMsg
+      if (
+        rawErrMsg.includes('UNSUPPORTED_DOTDOT_VERSION') ||
+        rawErrMsg.includes('UNSUPPORTED_BUNDLE_VERSION') ||
+        rawErrMsg.includes('UNSUPPORTED_DOTDOT_FILE')
+      ) {
+        msg =
+          '未対応バージョンの .dotdot ファイルです。アプリを最新バージョンへ更新してください。'
+      } else if (
+        rawErrMsg.includes('INVALID_DOTDOT_FILE') ||
+        rawErrMsg.includes('INVALID_BUNDLE') ||
+        rawErrMsg.includes('CORRUPT_') ||
+        rawErrMsg.includes('MISSING_')
+      ) {
+        msg = 'ファイルが破損しているか、無効なデータ形式です。'
+      }
       setErrorMsg(msg)
       onError?.(msg)
     } finally {
@@ -433,8 +473,11 @@ export function UnifiedImportModal({
     if (detectedKind === 'aseprite' && aseParsed) {
       return !aseParsed.fitsCanvasLimit
     }
+    if (detectedKind === 'dotdot' && dotdotInspection) {
+      return !dotdotInspection.fitsCanvasLimit
+    }
     return false
-  }, [detectedKind, restoredPng, targetGifDims, aseParsed])
+  }, [detectedKind, restoredPng, targetGifDims, aseParsed, dotdotInspection])
 
   const handleConfirmImport = async () => {
     if (busy || decoding || exceedsCanvasLimit || !detectedKind) return
@@ -488,17 +531,23 @@ export function UnifiedImportModal({
         onCreatedProject?.(created, 'gif')
         onClose()
       } else if (detectedKind === 'aseprite' && aseParsed) {
+        const preferredActive =
+          [...aseParsed.layers].reverse().find((l) => !isGroupLayer(l)) ??
+          aseParsed.layers[aseParsed.layers.length - 1]
         const created = await createImportedProject({
           name: projectName.trim() || 'Aseprite Artwork',
           width: aseParsed.width,
           height: aseParsed.height,
           layers: aseParsed.layers,
-          activeLayerId: aseParsed.layers[aseParsed.layers.length - 1]?.id,
+          activeLayerId: preferredActive?.id,
           timeline: {
             frames: aseParsed.frames,
             cels: aseParsed.cels,
             celBuffers: aseParsed.celBuffers,
             activeFrameId: aseParsed.frames[0]?.id,
+            tags: aseParsed.tags,
+            showAnimationTags: aseParsed.tags.length > 0,
+            activeTagId: null,
           },
           palette: {
             ...aseParsed.palette,
@@ -506,6 +555,13 @@ export function UnifiedImportModal({
           },
         })
         onCreatedProject?.(created, 'aseprite')
+        onClose()
+      } else if (detectedKind === 'dotdot' && dotdotRawBytes) {
+        const created = await importDotdotFileBytes(
+          dotdotRawBytes,
+          projectName.trim() || undefined
+        )
+        onCreatedProject?.(created, 'dotdot')
         onClose()
       }
     } catch (err) {
@@ -552,7 +608,7 @@ export function UnifiedImportModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/png,image/gif,.png,.gif,.ase,.aseprite"
+            accept="image/png,image/gif,.png,.gif,.ase,.aseprite,.dotdot,application/octet-stream"
             onChange={(e) => {
               const f = e.target.files?.[0] ?? null
               void handleFileSelected(f)
@@ -994,10 +1050,19 @@ export function UnifiedImportModal({
                 </div>
                 <div>
                   レイヤー数: <strong>{aseParsed.layerCount}</strong>
+                  {aseParsed.groupCount > 0 && (
+                    <span>（グループ {aseParsed.groupCount}件）</span>
+                  )}
                 </div>
                 {aseParsed.frameCount > 1 && (
                   <div>
                     フレーム数: <strong>{aseParsed.frameCount}</strong>
+                  </div>
+                )}
+                {aseParsed.tags.length > 0 && (
+                  <div>
+                    アニメタグ: <strong>{aseParsed.tags.length}件</strong> (
+                    {aseParsed.tagNames.join(', ')})
                   </div>
                 )}
                 <div>
@@ -1014,6 +1079,60 @@ export function UnifiedImportModal({
                 </ul>
               </div>
             )}
+          </div>
+        )}
+
+        {/* ==================== .DOTDOT DETECTED ==================== */}
+        {detectedKind === 'dotdot' && dotdotInspection && !decoding && (
+          <div className="space-y-3" data-testid="import-dotdot-modal">
+            <input
+              type="text"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              maxLength={48}
+              className="w-full min-h-[38px] px-2.5 text-xs font-bold pixel-input select-text"
+              data-testid="import-dotdot-name-input"
+            />
+            <div
+              className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-teal)] space-y-1.5 text-xs"
+              data-testid="import-dotdot-summary"
+            >
+              <div className="font-bold text-[var(--accent-teal)]">
+                dotdot 独自プロジェクト形式 (.dotdot)
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+                <div>
+                  サイズ:{' '}
+                  <strong>
+                    {dotdotInspection.width} × {dotdotInspection.height} px
+                  </strong>
+                </div>
+                <div>
+                  レイヤー: <strong>{dotdotInspection.layerCount}</strong>
+                  {dotdotInspection.groupCount > 0 && (
+                    <span> + グループ {dotdotInspection.groupCount}</span>
+                  )}
+                </div>
+                <div>
+                  フレーム: <strong>{dotdotInspection.frameCount}</strong>
+                </div>
+                <div>
+                  パレット色数:{' '}
+                  <strong>{dotdotInspection.paletteColorCount}</strong>
+                </div>
+                {dotdotInspection.tagCount > 0 && (
+                  <div>
+                    アニメタグ: <strong>{dotdotInspection.tagCount}件</strong>
+                  </div>
+                )}
+                {(dotdotInspection.undoCount > 0 ||
+                  dotdotInspection.redoCount > 0) && (
+                  <div>
+                    履歴保持: <strong>Undo {dotdotInspection.undoCount}</strong>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 

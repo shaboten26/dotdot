@@ -10,6 +10,7 @@ import {
   indexedBufferToRgba,
   MAX_OPAQUE_PALETTE_COLORS,
 } from './indexedPalette'
+import { MAX_CANVAS_SIZE } from './pixelBuffer'
 import type { ProjectPalette } from '../types'
 
 export interface DecodedPngImage {
@@ -555,7 +556,7 @@ export function downscaleByIntegerBlock(
  */
 export function inspectPngForImport(
   pngBytes: Uint8Array,
-  maxCanvasSize = 256
+  maxCanvasSize = MAX_CANVAS_SIZE
 ): PngResolutionInspection {
   const decoded = decodePngLossless(pngBytes)
   const { width, height, data, textChunks } = decoded

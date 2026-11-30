@@ -40,7 +40,7 @@ import {
   UnifiedExportModal,
   type UnifiedExportMode,
 } from '../components/editor/UnifiedExportModal'
-import { ExportAsepriteModal } from '../components/common/AsepriteModals'
+import { ExportDotdotModal } from '../components/common/AsepriteModals'
 import { WebRtcShareModal } from '../components/common/WebRtcShareModal'
 import { TutorialGuideCard } from '../components/common/TutorialGuideCard'
 import {
@@ -87,7 +87,7 @@ export function EditorPage() {
   const [exportOpen, setExportOpen] = useState(false)
   const [exportMode, setExportMode] = useState<UnifiedExportMode>('still')
   const [exportSpriteOpen, setExportSpriteOpen] = useState(false)
-  const [exportAseOpen, setExportAseOpen] = useState(false)
+  const [exportDotdotOpen, setExportDotdotOpen] = useState(false)
   const [globalSettingsOpen, setGlobalSettingsOpen] = useState(false)
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false)
   const [webrtcShareOpen, setWebrtcShareOpen] = useState(false)
@@ -270,7 +270,7 @@ export function EditorPage() {
         resizeOpen ||
         exportOpen ||
         exportSpriteOpen ||
-        exportAseOpen ||
+        exportDotdotOpen ||
         globalSettingsOpen ||
         shortcutsModalOpen ||
         webrtcShareOpen
@@ -387,7 +387,7 @@ export function EditorPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
     editor,
-    exportAseOpen,
+    exportDotdotOpen,
     exportOpen,
     exportSpriteOpen,
     globalSettingsOpen,
@@ -675,7 +675,11 @@ export function EditorPage() {
                       )
                       setExportOpen(true)
                     }}
-                    className="w-full min-w-0 min-h-[42px] px-3 pixel-btn pixel-btn-teal flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
+                    className={`w-full min-w-0 min-h-[42px] px-3 pixel-btn pixel-btn-teal flex items-center gap-2 text-xs font-bold text-left overflow-hidden ${
+                      tutorialStep === 'editor-export'
+                        ? 'tutorial-spotlight-btn'
+                        : ''
+                    }`}
                     data-testid="editor-export-btn"
                   >
                     <PixelIcon
@@ -729,14 +733,14 @@ export function EditorPage() {
                     type="button"
                     onClick={() => {
                       setHeaderMenuOpen(false)
-                      setExportAseOpen(true)
+                      setExportDotdotOpen(true)
                     }}
-                    title={t('exportAseprite')}
+                    title={t('exportDotdot')}
                     className="w-full min-w-0 min-h-[42px] px-3 pixel-btn flex items-center gap-2 text-xs font-bold text-left overflow-hidden"
-                    data-testid="editor-export-aseprite-btn"
+                    data-testid="editor-export-dotdot-btn"
                   >
-                    <PixelIcon name="aseprite" size={16} className="shrink-0" />
-                    <span className="truncate min-w-0">{t('exportAseprite')}</span>
+                    <PixelIcon name="download" size={16} className="shrink-0" />
+                    <span className="truncate min-w-0">{t('exportDotdot')}</span>
                   </button>
 
                   <button
@@ -928,6 +932,14 @@ export function EditorPage() {
                       showToast(t('layerMaxReached'), 'warning')
                     }
                   }}
+                  onAddLayerGroup={() => {
+                    if (!editor.addNewLayerGroup()) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onToggleGroupCollapsed={editor.toggleGroupCollapsed}
+                  onSetLayerParentGroup={editor.setLayerParentGroup}
+                  onMoveLayerByTreeDrop={editor.moveLayerByTreeDrop}
                   onDuplicateLayer={(id) => {
                     if (!editor.duplicateLayer(id)) {
                       showToast(t('layerMaxReached'), 'warning')
@@ -1112,6 +1124,14 @@ export function EditorPage() {
                       showToast(t('layerMaxReached'), 'warning')
                     }
                   }}
+                  onAddLayerGroup={() => {
+                    if (!editor.addNewLayerGroup()) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onToggleGroupCollapsed={editor.toggleGroupCollapsed}
+                  onSetLayerParentGroup={editor.setLayerParentGroup}
+                  onMoveLayerByTreeDrop={editor.moveLayerByTreeDrop}
                   onDuplicateLayer={(id) => {
                     if (!editor.duplicateLayer(id)) {
                       showToast(t('layerMaxReached'), 'warning')
@@ -1238,6 +1258,14 @@ export function EditorPage() {
                       showToast(t('layerMaxReached'), 'warning')
                     }
                   }}
+                  onAddLayerGroup={() => {
+                    if (!editor.addNewLayerGroup()) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onToggleGroupCollapsed={editor.toggleGroupCollapsed}
+                  onSetLayerParentGroup={editor.setLayerParentGroup}
+                  onMoveLayerByTreeDrop={editor.moveLayerByTreeDrop}
                   onDuplicateLayer={(id) => {
                     if (!editor.duplicateLayer(id)) {
                       showToast(t('layerMaxReached'), 'warning')
@@ -1568,6 +1596,14 @@ export function EditorPage() {
                       showToast(t('layerMaxReached'), 'warning')
                     }
                   }}
+                  onAddLayerGroup={() => {
+                    if (!editor.addNewLayerGroup()) {
+                      showToast(t('layerMaxReached'), 'warning')
+                    }
+                  }}
+                  onToggleGroupCollapsed={editor.toggleGroupCollapsed}
+                  onSetLayerParentGroup={editor.setLayerParentGroup}
+                  onMoveLayerByTreeDrop={editor.moveLayerByTreeDrop}
                   onDuplicateLayer={(id) => {
                     if (!editor.duplicateLayer(id)) {
                       showToast(t('layerMaxReached'), 'warning')
@@ -1655,6 +1691,14 @@ export function EditorPage() {
                 onSetPlaybackDirection={editor.setPlaybackDirection}
                 onSetLoopPlayback={editor.setLoopPlayback}
                 onUpdateOnionSkin={editor.updateOnionSkin}
+                onToggleGroupCollapsed={editor.toggleGroupCollapsed}
+                onSetShowAnimationTags={editor.setShowAnimationTags}
+                onSetActiveTagId={editor.setActiveTagId}
+                onAddAnimationTag={(tag) => {
+                  editor.addAnimationTag(tag)
+                }}
+                onUpdateAnimationTag={editor.updateAnimationTag}
+                onDeleteAnimationTag={editor.deleteAnimationTag}
               />
             )}
           </motion.div>
@@ -1690,6 +1734,7 @@ export function EditorPage() {
               activeHexColor={editor.activeHexColor}
               isTransparentColor={editor.isTransparentColorSelected}
               checkerDark={settings.checkerboardDark}
+              tutorialHighlight={tutorialStep === 'editor-draw'}
               onBeginDraw={() => editor.beginDrawAction()}
               onEndDraw={editor.endDrawAction}
               onCancelStep={editor.cancelMultiStep}
@@ -1760,6 +1805,14 @@ export function EditorPage() {
               showToast(t('layerMaxReached'), 'warning')
             }
           }}
+          onAddLayerGroup={() => {
+            if (!editor.addNewLayerGroup()) {
+              showToast(t('layerMaxReached'), 'warning')
+            }
+          }}
+          onToggleGroupCollapsed={editor.toggleGroupCollapsed}
+          onSetLayerParentGroup={editor.setLayerParentGroup}
+          onMoveLayerByTreeDrop={editor.moveLayerByTreeDrop}
           onDuplicateLayer={(id) => {
             if (!editor.duplicateLayer(id)) {
               showToast(t('layerMaxReached'), 'warning')
@@ -1797,6 +1850,7 @@ export function EditorPage() {
         <UnifiedExportModal
           open={exportOpen}
           mode={exportMode}
+          projectId={editor.project.id}
           projectName={editor.project.name}
           width={editor.project.width}
           height={editor.project.height}
@@ -1806,6 +1860,8 @@ export function EditorPage() {
           frames={editor.timeline.frames}
           cels={editor.timeline.cels}
           celBuffers={editor.timeline.celBuffers}
+          tags={editor.timeline.tags}
+          activeTagId={editor.timeline.activeTagId}
           activeFrameIndex={Math.max(
             0,
             editor.timeline.frames.findIndex(
@@ -1815,9 +1871,11 @@ export function EditorPage() {
           defaultDirection={editor.timeline.playbackDirection}
           defaultLoop={editor.timeline.loopPlayback}
           checkerDark={settings.checkerboardDark}
+          onBeforeProjectExport={editor.flushPendingSave}
           onClose={() => setExportOpen(false)}
           onDownloaded={() => showToast(t('toastExportedFile'), 'success')}
           onShared={() => showToast(t('toastSharedFile'), 'success')}
+          onError={(msg) => showToast(msg, 'error')}
         />
 
         <GlobalEditorSettingsModal
@@ -1880,20 +1938,33 @@ export function EditorPage() {
           onExportedJson={() => showToast(t('toastExportedSpriteJson'), 'success')}
         />
 
-        <ExportAsepriteModal
-          open={exportAseOpen}
-          onClose={() => setExportAseOpen(false)}
+        <ExportDotdotModal
+          open={exportDotdotOpen}
+          onClose={() => setExportDotdotOpen(false)}
+          projectId={editor.project.id}
           projectName={editor.project.name}
           width={editor.project.width}
           height={editor.project.height}
+          palette={editor.palette}
+          layers={editor.layers}
           layerMetas={editor.layers}
           frames={editor.timeline.frames}
           cels={editor.timeline.cels}
           celBuffers={editor.timeline.celBuffers}
-          fallbackSingleFrameLayers={editor.layers}
-          palette={editor.palette}
-          paletteColors={editor.palette.colors}
-          onExported={() => showToast(t('toastExportedAseprite'), 'success')}
+          tags={editor.timeline.tags}
+          showAnimationTags={editor.timeline.showAnimationTags}
+          activeTagId={editor.timeline.activeTagId}
+          activeLayerId={editor.activeLayerId}
+          activeFrameId={editor.timeline.activeFrameId}
+          selectedColorIndex={editor.selectedColorIndex}
+          defaultDirection={editor.timeline.playbackDirection}
+          defaultLoop={editor.timeline.loopPlayback}
+          undoCount={editor.undoCount}
+          redoCount={editor.redoCount}
+          onBeforeExport={editor.flushPendingSave}
+          onExported={() => showToast(t('toastExportedDotdot'), 'success')}
+          onShared={() => showToast(t('toastSharedFile'), 'success')}
+          onError={(msg) => showToast(msg, 'error')}
         />
 
         {tutorialStep === 'editor-draw' && (
@@ -1910,7 +1981,17 @@ export function EditorPage() {
             onPrimary={() => setTutorialStep('editor-export')}
             onSkip={() => void skipTutorial()}
             primaryTestId="tutorial-next-btn"
-            positionClass="fixed top-16 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[390px] z-30"
+            positionClass="fixed top-14 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[400px] z-[80]"
+            spotlightSelector={
+              inputModality === 'mouse'
+                ? '[data-testid="editor-workspace-main"]'
+                : [
+                    '[data-testid="editor-workspace-main"]',
+                    '[data-testid="draw-button"]',
+                  ]
+            }
+            spotlightPadding={3}
+            spotlightZIndexClass="z-[60]"
           />
         )}
 
@@ -1924,7 +2005,17 @@ export function EditorPage() {
             onPrimary={() => void completeTutorial()}
             onSkip={() => void skipTutorial()}
             primaryTestId="tutorial-finish-btn"
-            positionClass="fixed top-16 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[390px] z-30"
+            positionClass="fixed top-14 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[400px] z-[80]"
+            spotlightSelector={
+              headerMenuOpen
+                ? [
+                    '[data-testid="editor-menu-popover"]',
+                    '[data-testid="editor-export-btn"]',
+                  ]
+                : '[data-testid="editor-menu-btn"]'
+            }
+            spotlightPadding={5}
+            spotlightZIndexClass="z-[60]"
           />
         )}
       </div>

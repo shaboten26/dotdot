@@ -137,7 +137,7 @@ export function LegalDocsModal({
                     dotdot 利用規約（v{APP_VERSION}）
                   </h3>
                   <p className="text-[var(--text-secondary)]">
-                    1. <strong>作品の権利帰属</strong>：本アプリ「dotdot」を用いて制作されたドット絵・アニメーション作品、ならびに書き出された各種ファイル（PNG・GIF・SVG・WebP・BMP・JPEG・ICO・スプライトシート・Aseprite <code>.aseprite</code>・環境パック <code>.zip</code> 等）の著作権および商用・非商用利用権は、すべて制作者ご本人に帰属します。
+                    1. <strong>作品の権利帰属</strong>：本アプリ「dotdot」を用いて制作されたドット絵・アニメーション作品、ならびに書き出された各種ファイル（<code>.dotdot</code> 独自プロジェクト形式・PSD・PNG・APNG・GIF・WebM・MP4・SVG・WebP・BMP・JPEG・ICO・スプライトシート・Aseprite <code>.aseprite</code>・環境パック <code>.zip</code> 等）の著作権および商用・非商用利用権は、すべて制作者ご本人に帰属します。
                   </p>
                   <p className="text-[var(--text-secondary)]">
                     2. <strong>ローカル保存とバックアップの推奨</strong>：本アプリはアカウント登録不要のオフライン対応Webアプリ（PWA）であり、作品データ・パレット・履歴・ショートカット等の各種設定はご利用端末のブラウザ保存領域（IndexedDB）に保存されます。ブラウザのデータ消去・容量逼迫・端末故障等による消失を防ぐため、設定画面の「環境パック (.zip)」やデバイス間共有による定期的なバックアップを推奨します。
@@ -158,7 +158,7 @@ export function LegalDocsModal({
                     dotdot 이용약관 (v{APP_VERSION})
                   </h3>
                   <p className="text-[var(--text-secondary)]">
-                    1. <strong>작품 권리 귀속</strong>: dotdot에서 제작한 모든 도트 그림·애니메이션 및 출력된 파일(PNG·GIF·SVG·WebP·Aseprite·환경 팩 ZIP 등)의 저작권과 상업적/비상업적 이용 권한은 전적으로 제작자 본인에게 귀속됩니다.
+                    1. <strong>작품 권리 귀속</strong>: dotdot에서 제작한 모든 도트 그림·애니메이션 및 출력된 파일(.dotdot·PSD·PNG·APNG·GIF·WebM·MP4·SVG·WebP·Aseprite·환경 팩 ZIP 등)의 저작권과 상업적/비상업적 이용 권한은 전적으로 제작자 본인에게 귀속됩니다.
                   </p>
                   <p className="text-[var(--text-secondary)]">
                     2. <strong>로컬 저장 및 백업</strong>: 모든 데이터는 기기 내 브라우저 IndexedDB에 저장됩니다. 데이터 유실 방지를 위해 환경 팩(.zip) 정기 백업을 권장합니다.
@@ -179,7 +179,7 @@ export function LegalDocsModal({
                     dotdot Terms of Service (v{APP_VERSION})
                   </h3>
                   <p className="text-[var(--text-secondary)]">
-                    1. <strong>Ownership of Artworks</strong>: You retain 100% ownership and commercial/non-commercial rights to all pixel art, animations, and exported files (PNG, GIF, SVG, WebP, BMP, JPEG, ICO, Sprite Sheets, Aseprite <code>.aseprite</code>, and Environment Pack <code>.zip</code>) created with dotdot.
+                    1. <strong>Ownership of Artworks</strong>: You retain 100% ownership and commercial/non-commercial rights to all pixel art, animations, and exported files (native <code>.dotdot</code>, PSD, PNG, APNG, GIF, WebM, MP4, SVG, WebP, BMP, JPEG, ICO, Sprite Sheets, Aseprite <code>.aseprite</code>, and Environment Pack <code>.zip</code>) created with dotdot.
                   </p>
                   <p className="text-[var(--text-secondary)]">
                     2. <strong>Local Storage &amp; Backups</strong>: dotdot is an account-free offline-capable PWA storing projects, palettes, histories, and workspace/shortcut preferences locally inside your browser&apos;s IndexedDB. Please export Environment Pack (.zip) backups regularly to guard against browser data clearing or device loss.

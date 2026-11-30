@@ -509,7 +509,7 @@ export function CameraCaptureModal({
       const sampled = vid
         ? proc.extractBoundedRgbaFromVideo(
             vid,
-            proc.getStatus().backend === 'webgpu' ? 512 : 256
+            proc.getStatus().backend === 'webgpu' ? 1024 : 512
           )
         : null
 

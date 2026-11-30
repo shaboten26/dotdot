@@ -10,24 +10,29 @@ describe('v3.1.0 UX, Palette 1-Step Undo Coalescing, Toolbar Layout & Interactiv
     window.history.pushState({}, '', '/')
   })
 
-  it('1. Grayscale badge wording is updated to "白黒表示" and APP_VERSION is unified at 3.1.0', () => {
-    expect(APP_VERSION).toBe('3.1.0')
+  it('1. Grayscale badge wording is updated to "白黒表示" and APP_VERSION is unified at 3.2.1', () => {
+    expect(APP_VERSION).toBe('3.2.1')
     expect(translate('ja', 'grayscalePreviewActiveBadge')).toBe('白黒表示')
     expect(translate('ko', 'grayscalePreviewActiveBadge')).toBe('흑백 표시')
   })
 
-  it('2. Gallery places "新しく描く" on the left of the display-size toolbar row (not in top header) & runs the 4-step interactive tutorial', async () => {
+  it('2. Gallery places full-width "新しく描く" above the Sort + Display-size toolbar row (not in top header) & runs the 4-step interactive tutorial', async () => {
     render(<App />)
 
+    const toolbarSection = await screen.findByTestId('gallery-toolbar-section')
+    const newArtworkRow = await screen.findByTestId('gallery-new-artwork-row')
     const toolbarRow = await screen.findByTestId('gallery-toolbar-row')
     const newArtworkBtn = await screen.findByTestId('new-artwork-btn')
     const tileSizeGroup = screen.getByTestId('gallery-tile-size-group')
 
-    // Verify `new-artwork-btn` lives inside `gallery-toolbar-row` (same row as `gallery-tile-size-group`) and NOT inside `<header>`
-    expect(toolbarRow.contains(newArtworkBtn)).toBe(true)
+    // Verify `new-artwork-btn` is full-width (`w-full`) inside `gallery-new-artwork-row` above `gallery-toolbar-row`, and NOT inside `<header>`
+    expect(toolbarSection.contains(newArtworkRow)).toBe(true)
+    expect(newArtworkRow.contains(newArtworkBtn)).toBe(true)
+    expect(newArtworkBtn.className).toContain('w-full')
     expect(toolbarRow.contains(tileSizeGroup)).toBe(true)
     const headerEl = document.querySelector('header')!
     expect(headerEl.contains(newArtworkBtn)).toBe(false)
+    expect(screen.queryByTestId('gallery-open-tutorial-btn')).toBeNull()
 
     // First-time visit auto-starts Step 1/4 tutorial & highlights `new-artwork-btn`
     const guideCard = await screen.findByTestId('tutorial-guide-card')
@@ -131,7 +136,7 @@ describe('v3.1.0 UX, Palette 1-Step Undo Coalescing, Toolbar Layout & Interactiv
     ).toBe(firstSwatchBefore)
   })
 
-  it('4. Overflow truncation ("…") is applied on PC Keyboard Shortcuts labels/menus and Settings displays v3.1.0 + updated Legal docs', async () => {
+  it('4. Overflow truncation ("…") is applied on PC Keyboard Shortcuts labels/menus and Settings displays v3.2.1 + updated Legal docs', async () => {
     render(<App />)
 
     fireEvent.click(await screen.findByTestId('new-artwork-btn'))
@@ -147,7 +152,7 @@ describe('v3.1.0 UX, Palette 1-Step Undo Coalescing, Toolbar Layout & Interactiv
     fireEvent.click(screen.getByTestId('nav-settings-btn'))
 
     // Check Settings v3.1.0, tutorial replay button, and LegalDocsModal updated WebRTC + Web Analytics clauses
-    expect(await screen.findByText('v3.1.0')).toBeTruthy()
+    expect(await screen.findByText('v3.2.1')).toBeTruthy()
     expect(screen.getByTestId('settings-restart-tutorial-btn')).toBeTruthy()
 
     fireEvent.click(screen.getByTestId('open-privacy-btn'))

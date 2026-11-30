@@ -47,10 +47,12 @@ import {
   clampFrameDurationMs,
   createSingleFrameTimelineFromLayers,
   DEFAULT_FRAME_DURATION_MS,
+  normalizeAnimationTags,
   projectFrameLayers,
   pruneUnreferencedCelBuffers,
   type TimelineState,
 } from '../engine/animation'
+import { normalizeLayerTreeOrder } from '../engine/layerGroup'
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
   normalizeKeyboardShortcuts,
@@ -63,7 +65,7 @@ import {
   type MigrationProgressInfo,
 } from './indexedMigration'
 
-export const APP_VERSION = '3.1.0'
+export const APP_VERSION = '3.2.1'
 
 export class DotDotDatabase extends Dexie {
   projects!: Table<ProjectRecord, string>
@@ -1180,7 +1182,21 @@ export async function loadProjectFull(
     pixelMap.set(row.layerId, row)
   }
 
-  const legacyLayers: LayerRuntime[] = project.layers.map((meta) => {
+  const legacyLayers: LayerRuntime[] = normalizeLayerTreeOrder(project.layers).map((meta) => {
+    if (meta.kind === 'group') {
+      return {
+        ...meta,
+        kind: 'group',
+        locked: Boolean(meta.locked),
+        collapsed: Boolean(meta.collapsed),
+        clipping: false,
+        offsetX: 0,
+        offsetY: 0,
+        dataWidth: 1,
+        dataHeight: 1,
+        data: createPixelBuffer(1, 1),
+      }
+    }
     const row = pixelMap.get(meta.id)
     const raw = row?.data
     const geo = normalizeLayerGeometry(
@@ -1264,6 +1280,13 @@ export async function loadProjectFull(
         ? project.activeFrameId
         : frames[0]!.id
 
+    const normalizedTags = normalizeAnimationTags(project.tags, frames.length)
+    const activeTagId =
+      project.activeTagId &&
+      normalizedTags.some((t) => t.id === project.activeTagId)
+        ? project.activeTagId
+        : null
+
     timeline = {
       frames,
       cels: { ...project.cels },
@@ -1274,18 +1297,36 @@ export async function loadProjectFull(
       ),
       playbackDirection: project.playbackDirection ?? 'forward',
       loopPlayback: project.loopPlayback ?? true,
+      tags: normalizedTags,
+      showAnimationTags: Boolean(project.showAnimationTags),
+      activeTagId,
     }
   } else {
-    timeline = createSingleFrameTimelineFromLayers(legacyLayers, {
+    const baseSingle = createSingleFrameTimelineFromLayers(legacyLayers, {
       frameId: project.frames?.[0]?.id ?? 'frame-1',
       defaultFrameDurationMs: project.defaultFrameDurationMs ?? DEFAULT_FRAME_DURATION_MS,
       playbackDirection: project.playbackDirection ?? 'forward',
       loopPlayback: project.loopPlayback ?? true,
     })
+    const normalizedTags = normalizeAnimationTags(
+      project.tags,
+      baseSingle.frames.length
+    )
+    timeline = {
+      ...baseSingle,
+      tags: normalizedTags,
+      showAnimationTags: Boolean(project.showAnimationTags),
+      activeTagId:
+        project.activeTagId &&
+        normalizedTags.some((t) => t.id === project.activeTagId)
+          ? project.activeTagId
+          : null,
+    }
   }
 
+  const normalizedMetaOrder = normalizeLayerTreeOrder(project.layers)
   const activeLayers = projectFrameLayers(
-    project.layers,
+    normalizedMetaOrder,
     timeline.cels,
     timeline.celBuffers,
     timeline.activeFrameId,
@@ -1297,12 +1338,16 @@ export async function loadProjectFull(
     ...project,
     pixelFormat: 'indexed-v1',
     palette: normalizedPalette,
+    layers: normalizedMetaOrder,
     frames: timeline.frames,
     cels: timeline.cels,
     activeFrameId: timeline.activeFrameId,
     defaultFrameDurationMs: timeline.defaultFrameDurationMs,
     playbackDirection: timeline.playbackDirection,
     loopPlayback: timeline.loopPlayback,
+    tags: timeline.tags,
+    showAnimationTags: timeline.showAnimationTags,
+    activeTagId: timeline.activeTagId,
   }
 
   const history =
@@ -1332,6 +1377,9 @@ export interface SaveProjectPayload {
     defaultFrameDurationMs?: number
     playbackDirection?: ProjectRecord['playbackDirection']
     loopPlayback?: boolean
+    tags?: ProjectRecord['tags']
+    showAnimationTags?: boolean
+    activeTagId?: string | null
   }
   history?: {
     undoStack: SerializedHistoryEntry[]
@@ -1354,6 +1402,9 @@ export async function saveProjectFull(
   let resolvedDefaultDuration: number
   let resolvedDirection: ProjectRecord['playbackDirection']
   let resolvedLoop: boolean
+  let resolvedTags: ProjectRecord['tags']
+  let resolvedShowTags: boolean
+  let resolvedActiveTagId: string | null
 
   if (timeline && timeline.frames.length >= 1) {
     resolvedFrames = timeline.frames.map((f) => ({
@@ -1375,6 +1426,17 @@ export async function saveProjectFull(
     resolvedDirection =
       timeline.playbackDirection ?? project.playbackDirection ?? 'forward'
     resolvedLoop = timeline.loopPlayback ?? project.loopPlayback ?? true
+    resolvedTags = normalizeAnimationTags(
+      timeline.tags ?? project.tags,
+      resolvedFrames.length
+    )
+    resolvedShowTags =
+      timeline.showAnimationTags ?? Boolean(project.showAnimationTags)
+    const candTagId = timeline.activeTagId ?? project.activeTagId ?? null
+    resolvedActiveTagId =
+      candTagId && resolvedTags.some((t) => t.id === candTagId)
+        ? candTagId
+        : null
   } else {
     const single = createSingleFrameTimelineFromLayers(layers, {
       frameId: project.frames?.[0]?.id ?? 'frame-1',
@@ -1390,19 +1452,28 @@ export async function saveProjectFull(
     resolvedDefaultDuration = single.defaultFrameDurationMs
     resolvedDirection = single.playbackDirection
     resolvedLoop = single.loopPlayback
+    resolvedTags = normalizeAnimationTags(project.tags, resolvedFrames.length)
+    resolvedShowTags = Boolean(project.showAnimationTags)
+    resolvedActiveTagId =
+      project.activeTagId &&
+      resolvedTags.some((t) => t.id === project.activeTagId)
+        ? project.activeTagId
+        : null
   }
+
+  const normalizedLayers = normalizeLayerTreeOrder(layers)
 
   const thumbLayers =
     resolvedFrames.length > 1
       ? projectFrameLayers(
-          layers,
+          normalizedLayers,
           resolvedCels,
           resolvedCelBuffers,
           resolvedFrames[0]!.id,
           project.width,
           project.height
         )
-      : layers
+      : normalizedLayers
 
   const { png: thumbnailPng } = exportCompositePngBytes(
     thumbLayers,
@@ -1416,18 +1487,21 @@ export async function saveProjectFull(
     ...project,
     pixelFormat: 'indexed-v1',
     palette: normalizedPalette,
-    layers: layers.map((l) => ({
+    layers: normalizedLayers.map((l) => ({
       id: l.id,
       name: l.name,
+      ...(l.kind === 'group' ? { kind: 'group' as const } : {}),
+      ...(l.parentId ? { parentId: l.parentId } : {}),
+      ...(l.collapsed ? { collapsed: true } : {}),
       visible: l.visible,
       locked: Boolean(l.locked),
       opacity: l.opacity,
       blendMode: l.blendMode,
-      clipping: l.clipping,
+      clipping: l.kind === 'group' ? false : l.clipping,
       offsetX: l.offsetX ?? 0,
       offsetY: l.offsetY ?? 0,
-      dataWidth: l.dataWidth ?? project.width,
-      dataHeight: l.dataHeight ?? project.height,
+      dataWidth: l.dataWidth ?? (l.kind === 'group' ? 1 : project.width),
+      dataHeight: l.dataHeight ?? (l.kind === 'group' ? 1 : project.height),
     })),
     frames: resolvedFrames,
     cels: resolvedCels,
@@ -1435,11 +1509,14 @@ export async function saveProjectFull(
     defaultFrameDurationMs: resolvedDefaultDuration,
     playbackDirection: resolvedDirection,
     loopPlayback: resolvedLoop,
+    tags: resolvedTags,
+    showAnimationTags: resolvedShowTags,
+    activeTagId: resolvedActiveTagId,
     thumbnailPng,
     updatedAt: now,
   }
 
-  const pixelRecords: LayerPixelRecord[] = layers.map((l) => ({
+  const pixelRecords: LayerPixelRecord[] = normalizedLayers.map((l) => ({
     key: `${project.id}:${l.id}`,
     projectId: project.id,
     layerId: l.id,
@@ -1447,8 +1524,8 @@ export async function saveProjectFull(
     format: 'indexed-v1',
     offsetX: l.offsetX ?? 0,
     offsetY: l.offsetY ?? 0,
-    dataWidth: l.dataWidth ?? project.width,
-    dataHeight: l.dataHeight ?? project.height,
+    dataWidth: l.dataWidth ?? (l.kind === 'group' ? 1 : project.width),
+    dataHeight: l.dataHeight ?? (l.kind === 'group' ? 1 : project.height),
   }))
 
   const celRecords: CelBufferRecord[] = Object.values(resolvedCelBuffers).map((cb) => ({
@@ -1545,12 +1622,16 @@ export async function duplicateProjectById(
       : 0
 
   const layerIdMap = new Map<string, string>()
+  for (const l of loaded.layers) {
+    layerIdMap.set(l.id, generateId(l.kind === 'group' ? 'group' : 'layer'))
+  }
   const nextLayers: LayerRuntime[] = loaded.layers.map((l) => {
-    const nlId = generateId('layer')
-    layerIdMap.set(l.id, nlId)
+    const nlId = layerIdMap.get(l.id)!
+    const mappedParentId = l.parentId ? layerIdMap.get(l.parentId) ?? null : null
     return {
       ...l,
       id: nlId,
+      parentId: mappedParentId,
       data: new Uint8Array(l.data),
     }
   })
@@ -1609,6 +1690,11 @@ export async function duplicateProjectById(
     { palette: clonedPalette }
   )
 
+  const nextTags = (loaded.timeline.tags ?? []).map((t) => ({
+    ...t,
+    id: generateId('tag'),
+  }))
+
   const newProject: ProjectRecord = {
     ...loaded.project,
     id: newProjId,
@@ -1618,11 +1704,14 @@ export async function duplicateProjectById(
     layers: nextLayers.map((l) => ({
       id: l.id,
       name: l.name,
+      ...(l.kind === 'group' ? { kind: 'group' as const } : {}),
+      ...(l.parentId ? { parentId: l.parentId } : {}),
+      ...(l.collapsed ? { collapsed: true } : {}),
       visible: l.visible,
       locked: Boolean(l.locked),
       opacity: l.opacity,
       blendMode: l.blendMode,
-      clipping: l.clipping,
+      clipping: l.kind === 'group' ? false : l.clipping,
       offsetX: l.offsetX,
       offsetY: l.offsetY,
       dataWidth: l.dataWidth,
@@ -1632,6 +1721,9 @@ export async function duplicateProjectById(
     frames: nextFrames,
     cels: nextCels,
     activeFrameId: nextActiveFrameId,
+    tags: nextTags,
+    showAnimationTags: loaded.timeline.showAnimationTags,
+    activeTagId: null,
     palette: clonedPalette,
     order: minOrder,
     thumbnailPng,
@@ -1651,6 +1743,9 @@ export async function duplicateProjectById(
         defaultFrameDurationMs: loaded.timeline.defaultFrameDurationMs,
         playbackDirection: loaded.timeline.playbackDirection,
         loopPlayback: loaded.timeline.loopPlayback,
+        tags: nextTags,
+        showAnimationTags: loaded.timeline.showAnimationTags,
+        activeTagId: null,
       },
       history: { undoStack: [], redoStack: [] },
     },
@@ -1863,8 +1958,15 @@ export interface ImportedProjectPayload {
     defaultFrameDurationMs?: number
     playbackDirection?: ProjectRecord['playbackDirection']
     loopPlayback?: boolean
+    tags?: ProjectRecord['tags']
+    showAnimationTags?: boolean
+    activeTagId?: string | null
   }
   palette: ProjectPalette
+  history?: {
+    undoStack: SerializedHistoryEntry[]
+    redoStack: SerializedHistoryEntry[]
+  }
 }
 
 export async function createImportedProject(
@@ -1922,9 +2024,11 @@ export async function createImportedProject(
   })
 
   const activeLayerId =
-    payload.activeLayerId && safeLayers.some((l) => l.id === payload.activeLayerId)
+    payload.activeLayerId &&
+    safeLayers.some((l) => l.id === payload.activeLayerId && l.kind !== 'group')
       ? payload.activeLayerId
-      : safeLayers[safeLayers.length - 1]!.id
+      : ([...safeLayers].reverse().find((l) => l.kind !== 'group')?.id ??
+          safeLayers[safeLayers.length - 1]!.id)
 
   const initialProject: ProjectRecord = {
     id: projectId,
@@ -1935,11 +2039,14 @@ export async function createImportedProject(
     layers: safeLayers.map((l) => ({
       id: l.id,
       name: l.name,
+      ...(l.kind === 'group' ? { kind: 'group' as const } : {}),
+      ...(l.parentId ? { parentId: l.parentId } : {}),
+      ...(l.collapsed ? { collapsed: true } : {}),
       visible: l.visible,
       locked: Boolean(l.locked),
       opacity: l.opacity,
       blendMode: l.blendMode,
-      clipping: l.clipping,
+      clipping: l.kind === 'group' ? false : l.clipping,
       offsetX: l.offsetX,
       offsetY: l.offsetY,
       dataWidth: l.dataWidth,
@@ -1967,9 +2074,12 @@ export async function createImportedProject(
             defaultFrameDurationMs: payload.timeline.defaultFrameDurationMs,
             playbackDirection: payload.timeline.playbackDirection,
             loopPlayback: payload.timeline.loopPlayback,
+            tags: payload.timeline.tags,
+            showAnimationTags: payload.timeline.showAnimationTags,
+            activeTagId: payload.timeline.activeTagId,
           }
         : undefined,
-      history: { undoStack: [], redoStack: [] },
+      history: payload.history ?? { undoStack: [], redoStack: [] },
     },
     targetDb
   )

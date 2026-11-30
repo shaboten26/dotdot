@@ -58,7 +58,8 @@ export function estimateProjectLoad(params: {
   const countedBufferIds = new Set<string>()
   let actualCelMemoryBytes = 0
 
-  for (const layer of layers) {
+  const rasterLayers = layers.filter((l) => l.kind !== 'group')
+  for (const layer of rasterLayers) {
     for (const frame of frames) {
       const ref = cels[makeCellKey(layer.id, frame.id)]
       if (!ref || ref.kind === 'empty' || !celBuffers[ref.celId]) {
@@ -99,9 +100,9 @@ export function estimateProjectLoad(params: {
   return {
     canvasWidth,
     canvasHeight,
-    layerCount: layers.length,
+    layerCount: rasterLayers.length,
     frameCount: frames.length,
-    totalGridCells: layers.length * frames.length,
+    totalGridCells: rasterLayers.length * frames.length,
     emptyCellCount,
     independentCellCount,
     linkedCellCount,

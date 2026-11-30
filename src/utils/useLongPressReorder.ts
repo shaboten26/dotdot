@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
+export type ReorderDropPosition = 'before' | 'inside' | 'after'
+
 export interface UseLongPressReorderOptions {
   ids: readonly string[]
+  /** Optional extra drop-zone target IDs (e.g. `'__root_out__'`) accepted during drag */
+  extraTargetIds?: readonly string[]
   enabled?: boolean
   /** Hold threshold in ms for touch on scrollable body (drag handles start after dragThresholdPx move) */
   longPressMs?: number
@@ -12,6 +16,14 @@ export interface UseLongPressReorderOptions {
   axis?: 'vertical' | 'horizontal' | 'both'
   /** Optional custom attribute name to resolve drop targets when multiple lists coexist */
   scopeId?: string
+  /** Optional predicate identifying folder/group items that accept `'inside'` drops */
+  isGroupItem?: (id: string) => boolean
+  /** Optional tree-aware drop callback receiving `(draggingId, overId, dropPosition)` */
+  onTreeDrop?: (
+    draggingId: string,
+    overId: string,
+    position: ReorderDropPosition
+  ) => void
   onReorder: (nextIds: string[]) => void
   scrollContainerRef?: React.RefObject<HTMLElement | null>
 }
@@ -19,6 +31,7 @@ export interface UseLongPressReorderOptions {
 export interface LongPressDragState {
   draggingId: string
   overId: string
+  dropPosition?: ReorderDropPosition
 }
 
 /**
@@ -30,12 +43,15 @@ export interface LongPressDragState {
  */
 export function useLongPressReorder({
   ids,
+  extraTargetIds = [],
   enabled = true,
   longPressMs = 150,
   dragThresholdPx = 5,
   immediateTouchDrag = false,
   axis = 'vertical',
   scopeId = 'default',
+  isGroupItem,
+  onTreeDrop,
   onReorder,
   scrollContainerRef,
 }: UseLongPressReorderOptions) {
@@ -54,6 +70,12 @@ export function useLongPressReorder({
   const suppressClickRef = useRef(false)
   const idsRef = useRef(ids)
   idsRef.current = ids
+  const extraTargetIdsRef = useRef(extraTargetIds)
+  extraTargetIdsRef.current = extraTargetIds
+  const isGroupItemRef = useRef(isGroupItem)
+  isGroupItemRef.current = isGroupItem
+  const onTreeDropRef = useRef(onTreeDrop)
+  onTreeDropRef.current = onTreeDrop
   const onReorderRef = useRef(onReorder)
   onReorderRef.current = onReorder
 
@@ -84,7 +106,7 @@ export function useLongPressReorder({
           // ignore synthetic event capture failures in jsdom
         }
       }
-      setDragState({ draggingId: id, overId: id })
+      setDragState({ draggingId: id, overId: id, dropPosition: 'before' })
     },
     [clearPendingTimer]
   )
@@ -92,7 +114,10 @@ export function useLongPressReorder({
   useEffect(() => {
     if (!dragState) return
 
-    const resolveTargetIdAt = (clientX: number, clientY: number): string | null => {
+    const resolveTargetAt = (
+      clientX: number,
+      clientY: number
+    ): { id: string; dropPosition: ReorderDropPosition } | null => {
       if (typeof document.elementFromPoint !== 'function') return null
       const hit = document.elementFromPoint(clientX, clientY)
       if (!hit) return null
@@ -102,10 +127,43 @@ export function useLongPressReorder({
       const fallbackEl =
         itemEl ?? (hit.closest('[data-reorder-id]') as HTMLElement | null)
       const targetId = fallbackEl?.dataset.reorderId ?? null
-      if (targetId && idsRef.current.includes(targetId)) {
-        return targetId
+      if (
+        !targetId ||
+        (!idsRef.current.includes(targetId) &&
+          !extraTargetIdsRef.current.includes(targetId))
+      ) {
+        return null
       }
-      return null
+
+      if (!onTreeDropRef.current) {
+        return { id: targetId, dropPosition: 'before' }
+      }
+
+      if (extraTargetIdsRef.current.includes(targetId)) {
+        return { id: targetId, dropPosition: 'inside' }
+      }
+
+      const targetEl = itemEl ?? fallbackEl
+      const rect = targetEl?.getBoundingClientRect()
+      const isGroup = Boolean(isGroupItemRef.current?.(targetId))
+
+      if (!rect || rect.height <= 0) {
+        return {
+          id: targetId,
+          dropPosition: isGroup ? 'inside' : 'before',
+        }
+      }
+
+      const relY = (clientY - rect.top) / rect.height
+      if (isGroup) {
+        if (relY < 0.24) return { id: targetId, dropPosition: 'before' }
+        if (relY > 0.78) return { id: targetId, dropPosition: 'after' }
+        return { id: targetId, dropPosition: 'inside' }
+      }
+      return {
+        id: targetId,
+        dropPosition: relY < 0.5 ? 'before' : 'after',
+      }
     }
 
     const handleGlobalMove = (e: PointerEvent) => {
@@ -146,10 +204,18 @@ export function useLongPressReorder({
         }
       }
 
-      const targetId = resolveTargetIdAt(e.clientX, e.clientY)
-      if (targetId) {
+      const resolved = resolveTargetAt(e.clientX, e.clientY)
+      if (resolved) {
         setDragState((prev) =>
-          prev && prev.overId !== targetId ? { ...prev, overId: targetId } : prev
+          prev &&
+          (prev.overId !== resolved.id ||
+            prev.dropPosition !== resolved.dropPosition)
+            ? {
+                ...prev,
+                overId: resolved.id,
+                dropPosition: resolved.dropPosition,
+              }
+            : prev
         )
       }
     }
@@ -164,21 +230,31 @@ export function useLongPressReorder({
       activePointerIdRef.current = null
 
       // Also check final drop point on pointerup in case tests dispatch pointerup directly on target coordinates
-      const finalHoverId = !cancelled
-        ? resolveTargetIdAt(e.clientX, e.clientY)
+      const finalHover = !cancelled
+        ? resolveTargetAt(e.clientX, e.clientY)
         : null
 
       setDragState((curr) => {
         if (!cancelled && curr) {
-          const effectiveOverId = finalHoverId ?? curr.overId
+          const effectiveOverId = finalHover?.id ?? curr.overId
+          const effectivePos =
+            finalHover?.dropPosition ?? curr.dropPosition ?? 'before'
           if (curr.draggingId !== effectiveOverId) {
-            const list = [...idsRef.current]
-            const from = list.indexOf(curr.draggingId)
-            const to = list.indexOf(effectiveOverId)
-            if (from >= 0 && to >= 0) {
-              list.splice(from, 1)
-              list.splice(to, 0, curr.draggingId)
-              onReorderRef.current(list)
+            if (onTreeDropRef.current) {
+              onTreeDropRef.current(
+                curr.draggingId,
+                effectiveOverId,
+                effectivePos
+              )
+            } else {
+              const list = [...idsRef.current]
+              const from = list.indexOf(curr.draggingId)
+              const to = list.indexOf(effectiveOverId)
+              if (from >= 0 && to >= 0) {
+                list.splice(from, 1)
+                list.splice(to, 0, curr.draggingId)
+                onReorderRef.current(list)
+              }
             }
           }
         }

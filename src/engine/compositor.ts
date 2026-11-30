@@ -144,45 +144,95 @@ function resolveLayerIndexedCanvasBuffer(
   return extractLayerCanvasView(layer, width, height)
 }
 
-/**
- * Composite all 1-byte Indexed Color layers from bottom (`index 0`) to top (`layers.length - 1`)
- * into a temporary `Uint8ClampedArray` RGBA buffer (`width * height * 4`) for viewport display or export.
- * Preserves layer opacity (`0..100`), all 8 blend modes, and clipping masks (Section 7-5).
- */
-export function compositeLayers(
-  layers: readonly LayerRuntime[],
+function compositeRgbaBufferOnto(
+  dst: Uint8ClampedArray,
+  src: Uint8ClampedArray,
+  totalPixels: number,
+  groupOpacityNorm: number,
+  mode: BlendMode
+): void {
+  if (groupOpacityNorm <= 0) return
+  for (let p = 0; p < totalPixels; p++) {
+    const idx = p * 4
+    const srcA = src[idx + 3]!
+    if (srcA === 0) continue
+    const saNorm = (srcA / 255) * groupOpacityNorm
+    compositePixel(
+      dst,
+      idx,
+      src[idx]!,
+      src[idx + 1]!,
+      src[idx + 2]!,
+      saNorm,
+      mode
+    )
+  }
+}
+
+function compositeLayerSiblingList(
+  siblingNodes: readonly LayerRuntime[],
+  childrenByParent: ReadonlyMap<string, LayerRuntime[]>,
+  outBuf: Uint8ClampedArray,
   width: number,
   height: number,
-  options?: CompositeOptions
-): Uint8ClampedArray {
-  const result = createRgbaBuffer(width, height)
+  lut: Uint8ClampedArray,
+  override?: CompositeOptions['previewLayerOverride']
+): void {
   const totalPixels = width * height
-  const override = options?.previewLayerOverride
-  const lut = resolveLut(options?.palette)
-
   let i = 0
-  while (i < layers.length) {
-    const baseLayer = layers[i]!
+  while (i < siblingNodes.length) {
+    const baseNode = siblingNodes[i]!
 
-    let groupEnd = i + 1
-    while (groupEnd < layers.length && layers[groupEnd]!.clipping) {
-      groupEnd++
+    if (baseNode.kind === 'group') {
+      if (baseNode.visible && baseNode.opacity > 0) {
+        const kids = childrenByParent.get(baseNode.id) ?? []
+        if (kids.length > 0) {
+          const groupRgba = createRgbaBuffer(width, height)
+          compositeLayerSiblingList(
+            kids,
+            childrenByParent,
+            groupRgba,
+            width,
+            height,
+            lut,
+            override
+          )
+          const groupOp = Math.max(0, Math.min(100, baseNode.opacity)) / 100
+          compositeRgbaBufferOnto(
+            outBuf,
+            groupRgba,
+            totalPixels,
+            groupOp,
+            baseNode.blendMode
+          )
+        }
+      }
+      i++
+      continue
     }
 
-    const hasClippedChildren = groupEnd > i + 1
+    let clipEnd = i + 1
+    while (
+      clipEnd < siblingNodes.length &&
+      siblingNodes[clipEnd]!.kind !== 'group' &&
+      siblingNodes[clipEnd]!.clipping
+    ) {
+      clipEnd++
+    }
 
-    if (!baseLayer.visible || baseLayer.opacity <= 0) {
-      i = groupEnd
+    const hasClippedChildren = clipEnd > i + 1
+    if (!baseNode.visible || baseNode.opacity <= 0) {
+      i = clipEnd
       continue
     }
 
     const baseIndices = resolveLayerIndexedCanvasBuffer(
-      baseLayer,
+      baseNode,
       width,
       height,
       override
     )
-    const baseOpacityNorm = Math.max(0, Math.min(100, baseLayer.opacity)) / 100
+    const baseOpacityNorm = Math.max(0, Math.min(100, baseNode.opacity)) / 100
 
     if (!hasClippedChildren) {
       for (let p = 0; p < totalPixels; p++) {
@@ -191,31 +241,31 @@ export function compositeLayers(
         const lutOff = pIdx * 4
         if (lut[lutOff + 3] === 0) continue
         compositePixel(
-          result,
+          outBuf,
           p * 4,
           lut[lutOff]!,
           lut[lutOff + 1]!,
           lut[lutOff + 2]!,
           baseOpacityNorm,
-          baseLayer.blendMode
+          baseNode.blendMode
         )
       }
     } else {
-      const groupBuf = createRgbaBuffer(width, height)
+      const clipGroupBuf = createRgbaBuffer(width, height)
       for (let p = 0; p < totalPixels; p++) {
         const pIdx = baseIndices[p]!
         if (pIdx === TRANSPARENT_INDEX) continue
         const lutOff = pIdx * 4
         if (lut[lutOff + 3] === 0) continue
         const idx = p * 4
-        groupBuf[idx] = lut[lutOff]!
-        groupBuf[idx + 1] = lut[lutOff + 1]!
-        groupBuf[idx + 2] = lut[lutOff + 2]!
-        groupBuf[idx + 3] = 255
+        clipGroupBuf[idx] = lut[lutOff]!
+        clipGroupBuf[idx + 1] = lut[lutOff + 1]!
+        clipGroupBuf[idx + 2] = lut[lutOff + 2]!
+        clipGroupBuf[idx + 3] = 255
       }
 
-      for (let c = i + 1; c < groupEnd; c++) {
-        const clipLayer = layers[c]!
+      for (let c = i + 1; c < clipEnd; c++) {
+        const clipLayer = siblingNodes[c]!
         if (!clipLayer.visible || clipLayer.opacity <= 0) continue
         const clipIndices = resolveLayerIndexedCanvasBuffer(
           clipLayer,
@@ -233,7 +283,7 @@ export function compositeLayers(
           const cLutOff = cPIdx * 4
           if (lut[cLutOff + 3] === 0) continue
           compositePixel(
-            groupBuf,
+            clipGroupBuf,
             p * 4,
             lut[cLutOff]!,
             lut[cLutOff + 1]!,
@@ -249,19 +299,82 @@ export function compositeLayers(
         if (bPIdx === TRANSPARENT_INDEX || lut[bPIdx * 4 + 3] === 0) continue
         const idx = p * 4
         compositePixel(
-          result,
+          outBuf,
           idx,
-          groupBuf[idx]!,
-          groupBuf[idx + 1]!,
-          groupBuf[idx + 2]!,
+          clipGroupBuf[idx]!,
+          clipGroupBuf[idx + 1]!,
+          clipGroupBuf[idx + 2]!,
           baseOpacityNorm,
-          baseLayer.blendMode
+          baseNode.blendMode
         )
       }
     }
 
-    i = groupEnd
+    i = clipEnd
   }
+}
+
+/**
+ * Composite all 1-byte Indexed Color layers & hierarchical Layer Groups from bottom (`index 0`) to top (`layers.length - 1`)
+ * into a temporary `Uint8ClampedArray` RGBA buffer (`width * height * 4`) for viewport display or export.
+ * Preserves layer & group visibility, opacity (`0..100`), all 8 blend modes, and clipping masks (Section 7-5).
+ */
+export function compositeLayers(
+  layers: readonly LayerRuntime[],
+  width: number,
+  height: number,
+  options?: CompositeOptions
+): Uint8ClampedArray {
+  const result = createRgbaBuffer(width, height)
+  const override = options?.previewLayerOverride
+  const lut = resolveLut(options?.palette)
+
+  const hasAnyGroupOrParent = layers.some(
+    (l) => l.kind === 'group' || Boolean(l.parentId)
+  )
+  if (!hasAnyGroupOrParent) {
+    compositeLayerSiblingList(
+      layers,
+      new Map(),
+      result,
+      width,
+      height,
+      lut,
+      override
+    )
+    return result
+  }
+
+  const validGroupIds = new Set<string>()
+  for (const l of layers) {
+    if (l.kind === 'group') validGroupIds.add(l.id)
+  }
+
+  const childrenByParent = new Map<string, LayerRuntime[]>()
+  const roots: LayerRuntime[] = []
+
+  for (const l of layers) {
+    const pid = l.parentId && validGroupIds.has(l.parentId) && l.parentId !== l.id
+      ? l.parentId
+      : null
+    if (pid) {
+      const arr = childrenByParent.get(pid) ?? []
+      arr.push(l)
+      childrenByParent.set(pid, arr)
+    } else {
+      roots.push(l)
+    }
+  }
+
+  compositeLayerSiblingList(
+    roots,
+    childrenByParent,
+    result,
+    width,
+    height,
+    lut,
+    override
+  )
 
   return result
 }

@@ -1,5 +1,6 @@
 import type { ProjectPalette } from '../types'
 import { hexToRgba, rgbaToHex } from './color'
+import { MAX_CANVAS_SIZE } from './pixelBuffer'
 import {
   labDistanceSq,
   MAX_OPAQUE_PALETTE_COLORS,
@@ -34,6 +35,8 @@ export const CAMERA_SIZE_PRESETS: ReadonlyArray<{
   { width: 160, height: 160, label: '160×160' },
   { width: 192, height: 192, label: '192×192' },
   { width: 256, height: 256, label: '256×256' },
+  { width: 384, height: 384, label: '384×384' },
+  { width: 512, height: 512, label: '512×512' },
 ]
 
 export interface CameraTransformParams {
@@ -317,8 +320,8 @@ export function convertRgbaFrameToPixelArtCpu(
   indexedData: Uint8Array
   previewRgba: Uint8ClampedArray
 } {
-  const dstW = Math.max(1, Math.min(256, Math.round(params.canvasWidth)))
-  const dstH = Math.max(1, Math.min(256, Math.round(params.canvasHeight)))
+  const dstW = Math.max(1, Math.min(MAX_CANVAS_SIZE, Math.round(params.canvasWidth)))
+  const dstH = Math.max(1, Math.min(MAX_CANVAS_SIZE, Math.round(params.canvasHeight)))
   const indexedData = new Uint8Array(dstW * dstH)
   const previewRgba = new Uint8ClampedArray(dstW * dstH * 4)
 
@@ -1338,7 +1341,7 @@ export class CameraPixelArtProcessor {
     params: CameraTransformParams
   ): boolean {
     if (this.disposed || !this.currentPalette) return false
-    const maxSampleEdge = this.backend === 'webgpu' ? 512 : 256
+    const maxSampleEdge = this.backend === 'webgpu' ? 1024 : MAX_CANVAS_SIZE
     const sampled = this.extractBoundedRgbaFromVideo(video, maxSampleEdge)
     if (!sampled) return false
     this.renderFrameFromRgba(

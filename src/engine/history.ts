@@ -252,7 +252,12 @@ export function captureTimelineSnapshot(
   frames: readonly FrameMeta[],
   cels: CelMap,
   activeFrameId: string,
-  celBuffers: Readonly<Record<string, CelBufferRuntime>>
+  celBuffers: Readonly<Record<string, CelBufferRuntime>>,
+  extra?: {
+    tags?: TimelineSnapshot['tags']
+    showAnimationTags?: boolean
+    activeTagId?: string | null
+  }
 ): TimelineSnapshot {
   return {
     frames: frames.map((f) => ({ ...f })),
@@ -260,6 +265,9 @@ export function captureTimelineSnapshot(
       Object.entries(cels).map(([k, v]) => [k, v.kind === 'cel' ? { ...v } : { kind: 'empty' }])
     ),
     activeFrameId,
+    tags: extra?.tags ? extra.tags.map((t) => ({ ...t })) : undefined,
+    showAnimationTags: extra?.showAnimationTags,
+    activeTagId: extra?.activeTagId ?? null,
     celBuffers: Object.values(celBuffers).map((cb) => ({
       id: cb.id,
       offsetX: cb.offsetX,
@@ -280,6 +288,9 @@ export function restoreTimelineSnapshot(
   cels: CelMap
   activeFrameId: string
   celBuffers: Record<string, CelBufferRuntime>
+  tags?: TimelineSnapshot['tags']
+  showAnimationTags?: boolean
+  activeTagId?: string | null
 } {
   const celBuffers: Record<string, CelBufferRuntime> = {}
   for (const cb of snap.celBuffers) {
@@ -322,6 +333,9 @@ export function restoreTimelineSnapshot(
     ),
     activeFrameId: snap.activeFrameId,
     celBuffers,
+    tags: snap.tags ? snap.tags.map((t) => ({ ...t })) : undefined,
+    showAnimationTags: snap.showAnimationTags,
+    activeTagId: snap.activeTagId ?? null,
   }
 }
 
@@ -335,6 +349,9 @@ export function captureCanvasSnapshot(
     cels: CelMap
     activeFrameId: string
     celBuffers: Readonly<Record<string, CelBufferRuntime>>
+    tags?: TimelineSnapshot['tags']
+    showAnimationTags?: boolean
+    activeTagId?: string | null
   }
 ): CanvasSnapshot {
   return {
@@ -345,15 +362,18 @@ export function captureCanvasSnapshot(
       meta: {
         id: l.id,
         name: l.name,
+        ...(l.kind === 'group' ? { kind: 'group' as const } : {}),
+        ...(l.parentId ? { parentId: l.parentId } : {}),
+        ...(l.collapsed ? { collapsed: true } : {}),
         visible: l.visible,
         locked: Boolean(l.locked),
         opacity: l.opacity,
         blendMode: l.blendMode,
-        clipping: l.clipping,
+        clipping: l.kind === 'group' ? false : l.clipping,
         offsetX: l.offsetX ?? 0,
         offsetY: l.offsetY ?? 0,
-        dataWidth: l.dataWidth ?? width,
-        dataHeight: l.dataHeight ?? height,
+        dataWidth: l.dataWidth ?? (l.kind === 'group' ? 1 : width),
+        dataHeight: l.dataHeight ?? (l.kind === 'group' ? 1 : height),
       },
       data: new Uint8Array(l.data),
     })),
@@ -362,7 +382,12 @@ export function captureCanvasSnapshot(
           timeline.frames,
           timeline.cels,
           timeline.activeFrameId,
-          timeline.celBuffers
+          timeline.celBuffers,
+          {
+            tags: timeline.tags,
+            showAnimationTags: timeline.showAnimationTags,
+            activeTagId: timeline.activeTagId,
+          }
         )
       : undefined,
   }
@@ -378,6 +403,9 @@ export function restoreCanvasSnapshot(snapshot: CanvasSnapshot): {
     cels: CelMap
     activeFrameId: string
     celBuffers: Record<string, CelBufferRuntime>
+    tags?: TimelineSnapshot['tags']
+    showAnimationTags?: boolean
+    activeTagId?: string | null
   }
 } {
   const restoredTimeline = snapshot.timeline
@@ -418,6 +446,9 @@ export function restoreCanvasSnapshot(snapshot: CanvasSnapshot): {
         baseLayers.map((l) => ({
           id: l.id,
           name: l.name,
+          kind: l.kind,
+          parentId: l.parentId,
+          collapsed: l.collapsed,
           visible: l.visible,
           locked: Boolean(l.locked),
           opacity: l.opacity,
@@ -457,6 +488,9 @@ export interface EditorRuntimeStateForHistory {
   cels?: CelMap
   celBuffers?: Record<string, CelBufferRuntime>
   activeFrameId?: string
+  tags?: TimelineSnapshot['tags']
+  showAnimationTags?: boolean
+  activeTagId?: string | null
 }
 
 export function applyHistoryEntry(
@@ -475,6 +509,9 @@ export function applyHistoryEntry(
   let nextCels = state.cels
   let nextCelBuffers = state.celBuffers
   let nextActiveFrameId = state.activeFrameId
+  let nextTags = state.tags
+  let nextShowAnimationTags = state.showAnimationTags
+  let nextActiveTagId = state.activeTagId
 
   if (entry.kind === 'structure') {
     const snap = direction === 'undo' ? entry.beforeStructure : entry.afterStructure
@@ -489,6 +526,15 @@ export function applyHistoryEntry(
         nextCels = restored.timeline.cels
         nextCelBuffers = restored.timeline.celBuffers
         nextActiveFrameId = restored.timeline.activeFrameId
+        if (restored.timeline.tags !== undefined) {
+          nextTags = restored.timeline.tags
+        }
+        if (restored.timeline.showAnimationTags !== undefined) {
+          nextShowAnimationTags = restored.timeline.showAnimationTags
+        }
+        if (restored.timeline.activeTagId !== undefined) {
+          nextActiveTagId = restored.timeline.activeTagId
+        }
       }
     }
   } else if (
@@ -654,6 +700,11 @@ export function applyHistoryEntry(
     ...(nextCels !== undefined ? { cels: nextCels } : {}),
     ...(nextCelBuffers !== undefined ? { celBuffers: nextCelBuffers } : {}),
     ...(nextActiveFrameId !== undefined ? { activeFrameId: nextActiveFrameId } : {}),
+    ...(nextTags !== undefined ? { tags: nextTags } : {}),
+    ...(nextShowAnimationTags !== undefined
+      ? { showAnimationTags: nextShowAnimationTags }
+      : {}),
+    ...(nextActiveTagId !== undefined ? { activeTagId: nextActiveTagId } : {}),
   }
 }
 
@@ -746,6 +797,15 @@ export class HistoryManager {
                 ])
               ),
               activeFrameId: s.timeline.activeFrameId,
+              ...(s.timeline.tags
+                ? { tags: s.timeline.tags.map((t) => ({ ...t })) }
+                : {}),
+              ...(s.timeline.showAnimationTags !== undefined
+                ? { showAnimationTags: s.timeline.showAnimationTags }
+                : {}),
+              ...(s.timeline.activeTagId !== undefined
+                ? { activeTagId: s.timeline.activeTagId }
+                : {}),
               celBuffers: s.timeline.celBuffers.map((cb) => ({
                 ...cb,
                 data: new Uint8Array(cb.data),

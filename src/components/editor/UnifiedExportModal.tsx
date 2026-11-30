@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
+  AnimationTag,
   CelBufferRuntime,
   CelMap,
   FrameMeta,
@@ -22,17 +23,24 @@ import {
 import {
   buildOrderedCompositeFrames1x,
   encodeAsepriteBytes,
+  encodeDotdotFileFromRuntime,
   encodeFramesToAnimatedSvg,
+  encodeFramesToApngBytes,
+  encodeFramesToMp4Blob,
+  encodeFramesToWebmBlob,
+  encodeLayersToPsdBytes,
   encodeNumberedPngFramesZip,
   encodeRgba1xToIco,
   encodeRgbaToBmp32,
   encodeRgbaToCrispSvg,
   encodeRgbaViaCanvasMime,
+  exportDotdotFileFromDb,
   generateSpriteSheet,
   type AnimationExportFormat,
   type SpriteSheetLayout,
   type StillExportFormat,
 } from '../../engine/multiFormatExport'
+import { getBrowserVideoExportSupport } from '../../engine/videoExport'
 import { Modal } from '../common/Modal'
 import { PixelIcon } from '../common/PixelIcon'
 import { PixelSelect } from '../common/PixelSelect'
@@ -46,6 +54,7 @@ export type UnifiedExportMode = 'still' | 'animation' | 'current-frame'
 export interface UnifiedExportModalProps {
   open: boolean
   mode: UnifiedExportMode
+  projectId?: string
   projectName: string
   width: number
   height: number
@@ -55,13 +64,17 @@ export interface UnifiedExportModalProps {
   frames?: readonly FrameMeta[]
   cels?: CelMap
   celBuffers?: Readonly<Record<string, CelBufferRuntime>>
+  tags?: readonly AnimationTag[]
+  activeTagId?: string | null
   activeFrameIndex?: number
   defaultDirection?: PlaybackDirection
   defaultLoop?: boolean
   checkerDark?: boolean
+  onBeforeProjectExport?: () => Promise<void>
   onClose: () => void
   onDownloaded?: (format: string) => void
   onShared?: (format: string) => void
+  onError?: (msg: string) => void
 }
 
 function triggerBlobDownload(blob: Blob, filename: string) {
@@ -75,9 +88,21 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
 
+function sliceFramesForTag(
+  frames: readonly FrameMeta[] | undefined,
+  tag: AnimationTag | null
+): FrameMeta[] {
+  if (!frames || frames.length === 0) return []
+  if (!tag) return [...frames]
+  const from = Math.max(0, Math.min(frames.length - 1, tag.fromFrame))
+  const to = Math.max(from, Math.min(frames.length - 1, tag.toFrame))
+  return frames.slice(from, to + 1)
+}
+
 export function UnifiedExportModal({
   open,
   mode,
+  projectId,
   projectName,
   width,
   height,
@@ -87,13 +112,17 @@ export function UnifiedExportModal({
   frames,
   cels,
   celBuffers,
+  tags,
+  activeTagId,
   activeFrameIndex = 0,
   defaultDirection = 'forward',
   defaultLoop = true,
   checkerDark = false,
+  onBeforeProjectExport,
   onClose,
   onDownloaded,
   onShared,
+  onError,
 }: UnifiedExportModalProps) {
   const { t } = useI18n()
   const { settings } = useApp()
@@ -123,6 +152,9 @@ export function UnifiedExportModal({
   const [gifMatteColor, setGifMatteColor] = useState<string>('#221E2E')
   const [direction, setDirection] = useState<PlaybackDirection>(defaultDirection)
   const [loop, setLoop] = useState<boolean>(defaultLoop)
+  const [selectedExportTagId, setSelectedExportTagId] = useState<string>(
+    activeTagId ?? '__all__'
+  )
 
   // Sprite sheet options (when animFormat === 'spritesheet')
   const totalFrames = Math.max(1, frames?.length ?? 1)
@@ -136,8 +168,10 @@ export function UnifiedExportModal({
 
   const [encoding, setEncoding] = useState(false)
   const [shareFallbackNotice, setShareFallbackNotice] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const videoSupport = useMemo(() => getBrowserVideoExportSupport(), [open])
 
   useEffect(() => {
     if (open) {
@@ -147,10 +181,12 @@ export function UnifiedExportModal({
       setEmbedMeta(settings.embedPngMetadata ?? true)
       setDirection(defaultDirection)
       setLoop(defaultLoop)
+      setSelectedExportTagId(activeTagId ?? '__all__')
       setSheetLayout(totalFrames >= 6 ? 'grid' : 'horizontal')
       setSheetColumns(Math.max(1, Math.min(4, totalFrames)))
       setSheetSpacing(settings.defaultSpriteSheetPadding ?? 0)
       setShareFallbackNotice(false)
+      setExportError(null)
     } else {
       abortRef.current?.abort()
       abortRef.current = null
@@ -163,9 +199,18 @@ export function UnifiedExportModal({
     defaultDirection,
     defaultLoop,
     totalFrames,
+    activeTagId,
     settings.embedPngMetadata,
     settings.defaultSpriteSheetPadding,
   ])
+
+  const selectedTag = useMemo(
+    () =>
+      selectedExportTagId !== '__all__'
+        ? (tags ?? []).find((tg) => tg.id === selectedExportTagId) ?? null
+        : null,
+    [tags, selectedExportTagId]
+  )
 
   const activeFormat = isAnimationMode ? animFormat : stillFormat
 
@@ -377,14 +422,20 @@ export function UnifiedExportModal({
   const stillFormatOptions = useMemo(() => {
     const base: Array<{ value: StillExportFormat; label: string }> = [
       { value: 'png', label: t('formatPngLabel') },
+      { value: 'psd', label: 'PSD (.psd / レイヤー・グループ保持)' },
+    ]
+    if (!isCurrentFrameMode) {
+      base.push({ value: 'aseprite', label: t('formatAsepriteLabel') })
+    }
+    base.push(
       { value: 'svg', label: t('formatSvgLabel') },
       { value: 'webp', label: t('formatWebpLabel') },
       { value: 'bmp', label: t('formatBmpLabel') },
       { value: 'jpeg', label: t('formatJpegLabel') },
-      { value: 'ico', label: t('formatIcoLabel') },
-    ]
+      { value: 'ico', label: t('formatIcoLabel') }
+    )
     if (!isCurrentFrameMode) {
-      base.push({ value: 'aseprite', label: t('formatAsepriteLabel') })
+      base.push({ value: 'dotdot', label: 'dotdot (.dotdot / 独自プロジェクト形式)' })
     }
     return base
   }, [t, isCurrentFrameMode])
@@ -394,10 +445,14 @@ export function UnifiedExportModal({
   >(
     () => [
       { value: 'gif', label: t('formatGifLabel') },
+      { value: 'apng', label: 'APNG (.png / フルカラー透過アニメ)' },
+      { value: 'webm', label: 'WebM (.webm / 動画)' },
+      { value: 'mp4', label: 'MP4 (.mp4 / 動画)' },
       { value: 'svg-anim', label: t('formatSvgAnimLabel') },
       { value: 'spritesheet', label: t('formatSpriteSheetLabel') },
       { value: 'png-zip', label: t('formatPngZipLabel') },
       { value: 'aseprite', label: t('formatAsepriteLabel') },
+      { value: 'dotdot', label: 'dotdot (.dotdot / 独自プロジェクト形式)' },
     ],
     [t]
   )
@@ -432,6 +487,23 @@ export function UnifiedExportModal({
           blob: new Blob([png.slice().buffer], { type: 'image/png' }),
           filename: `${safeBaseName}_${ow}x${oh}.png`,
           mimeType: 'image/png',
+        }
+      }
+
+      if (stillFormat === 'psd') {
+        const psdBytes = encodeLayersToPsdBytes({
+          width,
+          height,
+          layers,
+          palette,
+          scale: selectedScale,
+        })
+        return {
+          blob: new Blob([psdBytes.slice().buffer], {
+            type: 'image/vnd.adobe.photoshop',
+          }),
+          filename: `${safeBaseName}_${outWidth}x${outHeight}.psd`,
+          mimeType: 'image/vnd.adobe.photoshop',
         }
       }
 
@@ -517,6 +589,7 @@ export function UnifiedExportModal({
           fallbackSingleFrameLayers: layers,
           palette,
           paletteColors: palette.colors,
+          tags,
         })
         return {
           blob: new Blob([aseRes.bytes.slice().buffer], {
@@ -526,7 +599,57 @@ export function UnifiedExportModal({
           mimeType: 'application/octet-stream',
         }
       }
+
+      if (stillFormat === 'dotdot') {
+        await onBeforeProjectExport?.()
+        let dotBytes: Uint8Array
+        if (projectId) {
+          try {
+            dotBytes = await exportDotdotFileFromDb(projectId)
+          } catch {
+            dotBytes = encodeDotdotFileFromRuntime({
+              projectName,
+              width,
+              height,
+              palette,
+              layers,
+              layerMetas,
+              frames,
+              cels,
+              celBuffers,
+              playbackDirection: direction,
+              loopPlayback: loop,
+              tags,
+            })
+          }
+        } else {
+          dotBytes = encodeDotdotFileFromRuntime({
+            projectName,
+            width,
+            height,
+            palette,
+            layers,
+            layerMetas,
+            frames,
+            cels,
+            celBuffers,
+            playbackDirection: direction,
+            loopPlayback: loop,
+            tags,
+          })
+        }
+        return {
+          blob: new Blob([dotBytes.slice().buffer], {
+            type: 'application/octet-stream',
+          }),
+          filename: `${safeBaseName}.dotdot`,
+          mimeType: 'application/octet-stream',
+        }
+      }
     }
+
+    const effectiveFrames = sliceFramesForTag(frames, selectedTag)
+    const effectiveDirection = selectedTag ? selectedTag.direction : direction
 
     // Animation export modes
     if (animFormat === 'gif') {
@@ -540,22 +663,113 @@ export function UnifiedExportModal({
           height,
           palette,
           layerMetas: layerMetas ?? layers,
-          frames: frames ?? [],
+          frames: effectiveFrames,
           cels: cels ?? {},
           celBuffers: celBuffers ?? {},
           fallbackSingleFrameLayers: layers,
           scale: selectedScale,
           alphaMode: gifAlphaMode,
           matteColor: gifMatteColor,
-          direction,
+          direction: effectiveDirection,
           loop,
           embedMetadata: embedMeta,
           signal: ctrl.signal,
         })
+        const tagSuffix = selectedTag
+          ? `_${selectedTag.name.replace(/[\\/:*?"<>|\s]+/g, '_')}`
+          : ''
         return {
           blob: new Blob([res.gif.slice().buffer], { type: 'image/gif' }),
-          filename: `${safeBaseName}_${res.outWidth}x${res.outHeight}.gif`,
+          filename: `${safeBaseName}${tagSuffix}_${res.outWidth}x${res.outHeight}.gif`,
           mimeType: 'image/gif',
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') {
+          return null
+        }
+        throw err
+      } finally {
+        if (abortRef.current === ctrl) abortRef.current = null
+        setEncoding(false)
+      }
+    }
+
+    if (animFormat === 'apng') {
+      const ordered = buildOrderedCompositeFrames1x({
+        width,
+        height,
+        palette,
+        layerMetas: layerMetas ?? layers,
+        frames: effectiveFrames,
+        cels: cels ?? {},
+        celBuffers: celBuffers ?? {},
+        fallbackSingleFrameLayers: layers,
+        direction: effectiveDirection,
+        loop,
+      })
+      const apng = encodeFramesToApngBytes({
+        frames1x: ordered,
+        width1x: width,
+        height1x: height,
+        scale: selectedScale,
+        loop,
+      })
+      const tagSuffix = selectedTag
+        ? `_${selectedTag.name.replace(/[\\/:*?"<>|\s]+/g, '_')}`
+        : ''
+      return {
+        blob: new Blob([apng.bytes.slice().buffer], { type: 'image/apng' }),
+        filename: `${safeBaseName}${tagSuffix}_${apng.outWidth}x${apng.outHeight}.png`,
+        mimeType: 'image/png',
+      }
+    }
+
+    if (animFormat === 'webm' || animFormat === 'mp4') {
+      abortRef.current?.abort()
+      const ctrl = new AbortController()
+      abortRef.current = ctrl
+      setEncoding(true)
+      try {
+        const ordered = buildOrderedCompositeFrames1x({
+          width,
+          height,
+          palette,
+          layerMetas: layerMetas ?? layers,
+          frames: effectiveFrames,
+          cels: cels ?? {},
+          celBuffers: celBuffers ?? {},
+          fallbackSingleFrameLayers: layers,
+          direction: effectiveDirection,
+          loop,
+        })
+        const videoRes =
+          animFormat === 'webm'
+            ? await encodeFramesToWebmBlob({
+                frames1x: ordered,
+                width1x: width,
+                height1x: height,
+                scale: selectedScale,
+                matteHex: gifMatteColor,
+                loopCycles: loop ? 2 : 1,
+                signal: ctrl.signal,
+              })
+            : await encodeFramesToMp4Blob({
+                frames1x: ordered,
+                width1x: width,
+                height1x: height,
+                scale: selectedScale,
+                matteHex: gifMatteColor,
+                loopCycles: loop ? 2 : 1,
+                signal: ctrl.signal,
+              })
+        const ext = animFormat === 'webm' ? 'webm' : 'mp4'
+        const tagSuffix = selectedTag
+          ? `_${selectedTag.name.replace(/[\\/:*?"<>|\s]+/g, '_')}`
+          : ''
+        return {
+          blob: videoRes.blob,
+          filename: `${safeBaseName}${tagSuffix}_${videoRes.outWidth}x${videoRes.outHeight}.${ext}`,
+          mimeType: videoRes.mimeType,
         }
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') {
@@ -574,11 +788,11 @@ export function UnifiedExportModal({
         height,
         palette,
         layerMetas: layerMetas ?? layers,
-        frames: frames ?? [],
+        frames: effectiveFrames,
         cels: cels ?? {},
         celBuffers: celBuffers ?? {},
         fallbackSingleFrameLayers: layers,
-        direction,
+        direction: effectiveDirection,
         loop,
       })
       const svgText = encodeFramesToAnimatedSvg(
@@ -612,11 +826,11 @@ export function UnifiedExportModal({
         height,
         palette,
         layerMetas: layerMetas ?? layers,
-        frames: frames ?? [],
+        frames: effectiveFrames,
         cels: cels ?? {},
         celBuffers: celBuffers ?? {},
         fallbackSingleFrameLayers: layers,
-        direction,
+        direction: effectiveDirection,
         loop,
       })
       const zipBytes = encodeNumberedPngFramesZip(
@@ -648,6 +862,7 @@ export function UnifiedExportModal({
         fallbackSingleFrameLayers: layers,
         palette,
         paletteColors: palette.colors,
+        tags,
       })
       return {
         blob: new Blob([aseRes.bytes.slice().buffer], {
@@ -658,17 +873,70 @@ export function UnifiedExportModal({
       }
     }
 
+    if (animFormat === 'dotdot') {
+      await onBeforeProjectExport?.()
+      let dotBytes: Uint8Array
+      if (projectId) {
+        try {
+          dotBytes = await exportDotdotFileFromDb(projectId)
+        } catch {
+          dotBytes = encodeDotdotFileFromRuntime({
+            projectName,
+            width,
+            height,
+            palette,
+            layers,
+            layerMetas,
+            frames,
+            cels,
+            celBuffers,
+            playbackDirection: direction,
+            loopPlayback: loop,
+            tags,
+          })
+        }
+      } else {
+        dotBytes = encodeDotdotFileFromRuntime({
+          projectName,
+          width,
+          height,
+          palette,
+          layers,
+          layerMetas,
+          frames,
+          cels,
+          celBuffers,
+          playbackDirection: direction,
+          loopPlayback: loop,
+          tags,
+        })
+      }
+      return {
+        blob: new Blob([dotBytes.slice().buffer], {
+          type: 'application/octet-stream',
+        }),
+        filename: `${safeBaseName}.dotdot`,
+        mimeType: 'application/octet-stream',
+      }
+    }
+
     return null
   }
 
   const handleDownload = async () => {
     setEncoding(true)
+    setExportError(null)
     try {
       const payload = await buildExportPayload()
       if (!payload) return
       triggerBlobDownload(payload.blob, payload.filename)
       onDownloaded?.(activeFormat)
       onClose()
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'ファイルの書き出しに失敗しました'
+      setExportError(msg)
+      onError?.(msg)
     } finally {
       setEncoding(false)
     }
@@ -685,6 +953,7 @@ export function UnifiedExportModal({
 
   const handleShare = async () => {
     setEncoding(true)
+    setExportError(null)
     try {
       const payload = await buildExportPayload()
       if (!payload) return
@@ -714,6 +983,11 @@ export function UnifiedExportModal({
         }
       }
       setShareFallbackNotice(true)
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'ファイルの書き出しに失敗しました'
+      setExportError(msg)
+      onError?.(msg)
     } finally {
       setEncoding(false)
     }
@@ -726,7 +1000,9 @@ export function UnifiedExportModal({
       : t('exportImageModalTitle')
 
   const showScaleSelector =
-    activeFormat !== 'aseprite' && activeFormat !== 'ico'
+    activeFormat !== 'aseprite' &&
+    activeFormat !== 'dotdot' &&
+    activeFormat !== 'ico'
 
   return (
     <Modal
@@ -771,6 +1047,7 @@ export function UnifiedExportModal({
               onChange={(fmt) => {
                 setAnimFormat(fmt)
                 setShareFallbackNotice(false)
+                setExportError(null)
               }}
               ariaLabel={t('exportFormatLabel')}
               className="w-full"
@@ -783,6 +1060,7 @@ export function UnifiedExportModal({
               onChange={(fmt) => {
                 setStillFormat(fmt)
                 setShareFallbackNotice(false)
+                setExportError(null)
               }}
               ariaLabel={t('exportFormatLabel')}
               className="w-full"
@@ -814,11 +1092,13 @@ export function UnifiedExportModal({
             >
               {activeFormat === 'aseprite'
                 ? `${width} × ${height} px (.aseprite)`
-                : activeFormat === 'ico'
-                  ? `${Math.min(256, outWidth)} × ${Math.min(256, outHeight)} px (.ico)`
-                  : activeFormat === 'spritesheet' && spriteSheetResult
-                    ? `${spriteSheetResult.sheetWidth} × ${spriteSheetResult.sheetHeight} px`
-                    : `${outWidth} × ${outHeight} px`}
+                : activeFormat === 'dotdot'
+                  ? `${width} × ${height} px (.dotdot)`
+                  : activeFormat === 'ico'
+                    ? `${Math.min(256, outWidth)} × ${Math.min(256, outHeight)} px (.ico)`
+                    : activeFormat === 'spritesheet' && spriteSheetResult
+                      ? `${spriteSheetResult.sheetWidth} × ${spriteSheetResult.sheetHeight} px`
+                      : `${outWidth} × ${outHeight} px`}
             </div>
           </div>
         </div>
@@ -896,6 +1176,25 @@ export function UnifiedExportModal({
           </div>
         )}
 
+        {activeFormat === 'aseprite' && (
+          <div
+            className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] space-y-1.5 text-[11px] leading-relaxed"
+            data-testid="export-aseprite-note"
+          >
+            <p className="text-[var(--text-secondary)]">
+              {t('asepriteExportNotes')}
+            </p>
+            {(layerMetas ?? layers).some((l) => l.clipping) && (
+              <p
+                className="text-[var(--accent-amber)] font-bold"
+                data-testid="export-aseprite-clipping-note"
+              >
+                ※ Aseprite形式はクリッピングマスク属性を持たないため通常レイヤーとして保存されます（Undo履歴を含む完全保存には .dotdot をご利用ください）。
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Metadata embedding toggle for PNG / GIF / PNG-ZIP */}
         {(activeFormat === 'png' ||
           activeFormat === 'gif' ||
@@ -967,9 +1266,92 @@ export function UnifiedExportModal({
           </div>
         )}
 
-        {/* Animation playback direction & loop (for GIF / Animated SVG / PNG ZIP) */}
+        {/* Animation Tag Scope Selector (when project has Animation Tags) */}
+        {isAnimationMode &&
+          (tags?.length ?? 0) > 0 &&
+          animFormat !== 'aseprite' &&
+          animFormat !== 'dotdot' &&
+          animFormat !== 'spritesheet' && (
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-[var(--text-secondary)] block">
+                出力フレーム範囲（アニメーションタグ）
+              </label>
+              <PixelSelect<string>
+                value={selectedExportTagId}
+                options={[
+                  {
+                    value: '__all__',
+                    label: `全フレーム (1〜${frames?.length ?? 1})`,
+                  },
+                  ...(tags ?? []).map((tg) => ({
+                    value: tg.id,
+                    label: `🏷 ${tg.name} (#${tg.fromFrame + 1}〜#${tg.toFrame + 1})`,
+                  })),
+                ]}
+                onChange={setSelectedExportTagId}
+                ariaLabel="出力フレーム範囲"
+                className="w-full"
+                testId="export-tag-scope-select"
+              />
+            </div>
+          )}
+
+        {/* Video Matte Background Color & Browser Codec Compatibility for WebM / MP4 */}
+        {isAnimationMode && (animFormat === 'webm' || animFormat === 'mp4') && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 p-2 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] text-xs">
+              <span className="font-bold text-[var(--text-secondary)]">
+                動画の背景色（透過部分の塗り）
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] font-bold">
+                  {gifMatteColor.toUpperCase()}
+                </span>
+                <label className="relative w-8 h-7 border-2 border-[var(--border-pixel)] hover:border-[var(--border-strong)] cursor-pointer shrink-0 block">
+                  <span
+                    style={{ backgroundColor: gifMatteColor }}
+                    className="block w-full h-full"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="color"
+                    value={gifMatteColor}
+                    aria-label="動画の背景色"
+                    onChange={(e) => setGifMatteColor(e.target.value)}
+                    className="sr-only"
+                    data-testid="export-video-bg-input"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div
+              className={`p-2 border-2 text-[11px] leading-relaxed ${
+                (animFormat === 'webm' ? videoSupport.webm : videoSupport.mp4)
+                  ? 'bg-[var(--bg-elevated)] border-[var(--border-pixel)] text-[var(--text-secondary)]'
+                  : 'bg-[var(--bg-elevated)] border-[var(--accent-rose)] text-[var(--text-primary)]'
+              }`}
+              data-testid="export-video-codec-note"
+            >
+              {(animFormat === 'webm' ? videoSupport.webm : videoSupport.mp4) ? (
+                <span>
+                  ※ 動画形式（YUV420圧縮）のため、輪郭の色にじみを抑えるには偶数倍率（2x / 4x / 8x 等）を推奨します。透過や完全無劣化が必要な場合は APNG を選択してください。
+                </span>
+              ) : (
+                <span className="font-bold text-[var(--accent-rose)]">
+                  ※ お使いのブラウザーは {animFormat.toUpperCase()} 動画エンコードに未対応です。無劣化フルカラーの APNG または GIF をご利用ください。
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Animation playback direction & loop (for GIF / APNG / WebM / MP4 / Animated SVG / PNG ZIP) */}
         {isAnimationMode &&
           (animFormat === 'gif' ||
+            animFormat === 'apng' ||
+            animFormat === 'webm' ||
+            animFormat === 'mp4' ||
             animFormat === 'svg-anim' ||
             animFormat === 'png-zip') && (
             <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] text-xs">
@@ -1069,6 +1451,15 @@ export function UnifiedExportModal({
                 />
               </div>
             </div>
+          </div>
+        )}
+
+        {exportError && (
+          <div
+            className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-rose)] text-xs font-bold text-[var(--text-primary)] leading-relaxed"
+            data-testid="export-error-banner"
+          >
+            {exportError}
           </div>
         )}
 

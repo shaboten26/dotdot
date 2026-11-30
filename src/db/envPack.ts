@@ -28,7 +28,11 @@ import {
 } from './database'
 import { exportCompositePngBytes, MAX_LAYERS } from '../engine/compositor'
 import { normalizeProjectPalette } from '../engine/indexedPalette'
-import { createPixelBuffer, normalizeLayerGeometry } from '../engine/pixelBuffer'
+import {
+  createPixelBuffer,
+  MAX_CANVAS_SIZE,
+  normalizeLayerGeometry,
+} from '../engine/pixelBuffer'
 import { projectFrameLayers } from '../engine/animation'
 import {
   convertLegacyProjectDataToIndexed,
@@ -90,6 +94,9 @@ interface EncodedTimelineSnapshotJson {
   frames: FrameMeta[]
   cels: CelMap
   activeFrameId: string
+  tags?: ProjectRecord['tags']
+  showAnimationTags?: boolean
+  activeTagId?: string | null
   celBuffers: Array<{
     id: string
     offsetX: number
@@ -195,6 +202,11 @@ function encodeTimelineSnapshot(
     frames: tl.frames.map((f) => ({ id: f.id, durationMs: f.durationMs })),
     cels: { ...tl.cels },
     activeFrameId: tl.activeFrameId,
+    ...(tl.tags ? { tags: tl.tags.map((t) => ({ ...t })) } : {}),
+    ...(tl.showAnimationTags !== undefined
+      ? { showAnimationTags: tl.showAnimationTags }
+      : {}),
+    ...(tl.activeTagId !== undefined ? { activeTagId: tl.activeTagId } : {}),
     celBuffers: tl.celBuffers.map((cb) => ({
       id: cb.id,
       offsetX: cb.offsetX,
@@ -215,6 +227,11 @@ function decodeTimelineSnapshot(
     frames: enc.frames.map((f) => ({ id: f.id, durationMs: f.durationMs })),
     cels: { ...enc.cels },
     activeFrameId: enc.activeFrameId,
+    ...(enc.tags ? { tags: enc.tags.map((t) => ({ ...t })) } : {}),
+    ...(enc.showAnimationTags !== undefined
+      ? { showAnimationTags: enc.showAnimationTags }
+      : {}),
+    ...(enc.activeTagId !== undefined ? { activeTagId: enc.activeTagId } : {}),
     celBuffers: enc.celBuffers.map((cb) => {
       const data = base64ToBytes(cb.dataB64)
       if (data.byteLength !== cb.dataWidth * cb.dataHeight * bytesPerPixel) {
@@ -729,9 +746,9 @@ export function inspectAndValidateEnvPack(zipBytes: Uint8Array): ValidatedEnvPac
       typeof proj.width !== 'number' ||
       typeof proj.height !== 'number' ||
       proj.width < 1 ||
-      proj.width > 256 ||
+      proj.width > MAX_CANVAS_SIZE ||
       proj.height < 1 ||
-      proj.height > 256 ||
+      proj.height > MAX_CANVAS_SIZE ||
       !Array.isArray(proj.layers) ||
       proj.layers.length < 1 ||
       proj.layers.length > MAX_LAYERS
@@ -956,9 +973,9 @@ export function inspectAndValidateEnvPack(zipBytes: Uint8Array): ValidatedEnvPac
       typeof meta.width !== 'number' ||
       typeof meta.height !== 'number' ||
       meta.width < 1 ||
-      meta.width > 256 ||
+      meta.width > MAX_CANVAS_SIZE ||
       meta.height < 1 ||
-      meta.height > 256 ||
+      meta.height > MAX_CANVAS_SIZE ||
       !bin ||
       (bin.byteLength !== meta.width * meta.height * 4 &&
         bin.byteLength !== meta.width * meta.height)

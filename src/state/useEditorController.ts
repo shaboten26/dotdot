@@ -11,6 +11,7 @@ import {
   type FloatingShapeState,
   type LayerOffsetTransition,
   type LayerRuntime,
+  type AnimationTag,
   type PlaybackDirection,
   type Point,
   type ProjectPalette,
@@ -93,6 +94,16 @@ import {
   mergeTwoLayers,
 } from '../engine/compositor'
 import {
+  getDescendantLayerIds,
+  isGroupLayer,
+  isLayerEffectivelyLocked,
+  isLayerEffectivelyVisible,
+  isRasterLayer,
+  moveLayerInTreeByDrop,
+  normalizeLayerTreeOrder,
+  type LayerTreeDropPosition,
+} from '../engine/layerGroup'
+import {
   captureCanvasSnapshot,
   createLayerPixelPatch,
   HistoryManager,
@@ -102,6 +113,7 @@ import {
   applyBatchFrameDuration,
   clampFrameDurationMs,
   computePlaybackFrameIndices,
+  computeTagPlaybackFrameIndices,
   copyCellAsIndependent,
   createSingleFrameTimelineFromLayers,
   DEFAULT_FRAME_DURATION_MS,
@@ -110,6 +122,7 @@ import {
   linkCellToAnySourceCell,
   linkCellToSourceCell,
   makeCellKey,
+  normalizeAnimationTags,
   projectFrameLayers,
   pruneUnreferencedCelBuffers,
   reorderTimelineFrames,
@@ -660,8 +673,20 @@ export function useEditorController(options: UseEditorOptions) {
     [layers, activeLayerId]
   )
 
+  const activeLayerIsGroup = isGroupLayer(activeLayer)
+  const activeLayerEffectivelyVisible = useMemo(
+    () =>
+      activeLayer ? isLayerEffectivelyVisible(activeLayer.id, layers) : false,
+    [activeLayer, layers]
+  )
+  const activeLayerEffectivelyLocked = useMemo(
+    () =>
+      activeLayer ? isLayerEffectivelyLocked(activeLayer.id, layers) : false,
+    [activeLayer, layers]
+  )
+
   const activeLayerCanvasView = useMemo(() => {
-    if (!project || !activeLayer) return null
+    if (!project || !activeLayer || isGroupLayer(activeLayer)) return null
     return extractLayerCanvasView(activeLayer, project.width, project.height)
   }, [project, activeLayer])
 
@@ -694,6 +719,9 @@ export function useEditorController(options: UseEditorOptions) {
         defaultFrameDurationMs: tlToSave.defaultFrameDurationMs,
         playbackDirection: tlToSave.playbackDirection,
         loopPlayback: tlToSave.loopPlayback,
+        tags: tlToSave.tags ?? [],
+        showAnimationTags: Boolean(tlToSave.showAnimationTags),
+        activeTagId: tlToSave.activeTagId ?? null,
         palette: normalizedPal,
         selectedColorIndex: nextSelectedColorIdx,
       }
@@ -1019,7 +1047,13 @@ export function useEditorController(options: UseEditorOptions) {
   }, [])
 
   const startSelectionMove = useCallback((): boolean => {
-    if (!project || !activeLayer || activeLayer.locked || !effectiveWorldSelection) {
+    if (
+      !project ||
+      !activeLayer ||
+      activeLayerIsGroup ||
+      activeLayerEffectivelyLocked ||
+      !effectiveWorldSelection
+    ) {
       return false
     }
     const { extractedBuffer, clearedLayer } = extractWorldSelectionFromLayer(
@@ -1067,7 +1101,48 @@ export function useEditorController(options: UseEditorOptions) {
       if (!project) return false
       const target =
         layers.find((l) => l.id === (targetLayerId ?? activeLayerId)) ?? activeLayer
-      if (!target || target.locked) return false
+      if (!target || isLayerEffectivelyLocked(target.id, layers)) return false
+      if (isGroupLayer(target)) {
+        const childRasterIds = getDescendantLayerIds(target.id, layers).filter((cid) => {
+          const item = layers.find((l) => l.id === cid)
+          return isRasterLayer(item) && !isLayerEffectivelyLocked(cid, layers)
+        })
+        if (childRasterIds.length === 0) return false
+        const movingLayers = layers.filter((l) => childRasterIds.includes(l.id))
+        const initialOffsets: Record<string, { offsetX: number; offsetY: number }> = {}
+        let minX = Infinity
+        let minY = Infinity
+        let maxX = -Infinity
+        let maxY = -Infinity
+        for (const l of movingLayers) {
+          initialOffsets[l.id] = { offsetX: l.offsetX, offsetY: l.offsetY }
+          minX = Math.min(minX, l.offsetX)
+          minY = Math.min(minY, l.offsetY)
+          maxX = Math.max(maxX, l.offsetX + l.dataWidth)
+          maxY = Math.max(maxY, l.offsetY + l.dataHeight)
+        }
+        setStepPhase({ kind: 'idle' })
+        setFloatingShape(null)
+        setMoveSession({
+          mode: 'multi-layer',
+          layerId: movingLayers[0]!.id,
+          layerIds: childRasterIds,
+          initialLayerOffsets: initialOffsets,
+          dx: 0,
+          dy: 0,
+          initialMask: null,
+          clearedLayer: null,
+          extractedBuffer: null,
+          extractedWidth: Math.max(1, maxX - minX),
+          extractedHeight: Math.max(1, maxY - minY),
+          extractedOriginX: minX,
+          extractedOriginY: minY,
+          initialLayerOffsetX: minX,
+          initialLayerOffsetY: minY,
+        })
+        playUiTick('step', soundEnabled)
+        return true
+      }
       if (target.id !== activeLayerId) {
         setActiveLayerId(target.id)
       }
@@ -1104,9 +1179,22 @@ export function useEditorController(options: UseEditorOptions) {
   const startMultiLayerMove = useCallback(
     (targetIds?: string[]): boolean => {
       if (!project) return false
-      const idsToMove = (targetIds ?? selectedLayerIds).filter((id) =>
-        layers.some((l) => l.id === id)
-      )
+      const idsToMoveSet = new Set<string>()
+      for (const id of targetIds ?? selectedLayerIds) {
+        const found = layers.find((l) => l.id === id)
+        if (!found) continue
+        if (isGroupLayer(found)) {
+          for (const cid of getDescendantLayerIds(found.id, layers)) {
+            const sub = layers.find((l) => l.id === cid)
+            if (isRasterLayer(sub) && !isLayerEffectivelyLocked(cid, layers)) {
+              idsToMoveSet.add(cid)
+            }
+          }
+        } else if (!isLayerEffectivelyLocked(found.id, layers)) {
+          idsToMoveSet.add(found.id)
+        }
+      }
+      const idsToMove = [...idsToMoveSet]
       if (idsToMove.length === 0) return false
       if (idsToMove.length === 1) {
         return startLayerMove(idsToMove[0])
@@ -1702,11 +1790,30 @@ export function useEditorController(options: UseEditorOptions) {
         let directFixedHit: number | null = null
         for (let li = layers.length - 1; li >= 0; li--) {
           const l = layers[li]!
-          if (!l.visible || l.opacity <= 0) continue
+          if (isGroupLayer(l)) continue
+          if (!isLayerEffectivelyVisible(l.id, layers) || l.opacity <= 0) continue
           const view = extractLayerCanvasView(l, w, h)
           const pxIdx = getPixelIndex(view, w, h, pt.x, pt.y)
           if (pxIdx === TRANSPARENT_INDEX) continue
-          if (l.opacity === 100 && l.blendMode === 'normal' && !l.clipping) {
+          const hasModifiedAncestor = Boolean(
+            l.parentId &&
+              (() => {
+                let pId: string | null | undefined = l.parentId
+                while (pId) {
+                  const g = layers.find((item) => item.id === pId)
+                  if (!g) break
+                  if (g.opacity !== 100 || g.blendMode !== 'normal') return true
+                  pId = g.parentId
+                }
+                return false
+              })()
+          )
+          if (
+            !hasModifiedAncestor &&
+            l.opacity === 100 &&
+            l.blendMode === 'normal' &&
+            !l.clipping
+          ) {
             directFixedHit = pxIdx
           }
           break
@@ -1776,7 +1883,7 @@ export function useEditorController(options: UseEditorOptions) {
 
   const beginDrawAction = useCallback(
     (targetPoint?: Point, allowOutOfBounds = false) => {
-      if (!project || !activeLayer || !activeLayerCanvasView) return
+      if (!project || !activeLayer) return
       if (isPlaying) {
         setIsPlaying(false)
       }
@@ -1788,7 +1895,22 @@ export function useEditorController(options: UseEditorOptions) {
         commitFloatingShape()
         return
       }
-      if (activeLayer.locked && tool !== 'eyedropper' && tool !== 'select') {
+      if (tool === 'eyedropper') {
+        const basePt = targetPoint ?? cursor
+        const w = project.width
+        const h = project.height
+        const clampedPt =
+          seamlessWrapMode !== 'none'
+            ? resolveCanvasPoint(basePt.x, basePt.y, w, h, seamlessWrapMode) ??
+              clampCanvasPoint(basePt, w, h)
+            : clampCanvasPoint(basePt, w, h)
+        pickColorAtCanvasPoint(clampedPt, { restorePreviousTool: true })
+        return
+      }
+      if (activeLayerIsGroup || !activeLayerCanvasView) {
+        return
+      }
+      if (activeLayerEffectivelyLocked && tool !== 'select') {
         return
       }
 
@@ -1830,7 +1952,7 @@ export function useEditorController(options: UseEditorOptions) {
       const h = project.height
 
       if (tool === 'pen' || tool === 'eraser') {
-        if (!activeLayer.visible) return
+        if (!activeLayerEffectivelyVisible) return
         const startStrokePt =
           seamlessWrapMode !== 'none' ? pt : clampCanvasPoint(pt, w, h)
         const baseCopy = new Uint8Array(activeLayerCanvasView)
@@ -1849,18 +1971,8 @@ export function useEditorController(options: UseEditorOptions) {
         return
       }
 
-      if (tool === 'eyedropper') {
-        const clampedPt =
-          seamlessWrapMode !== 'none'
-            ? resolveCanvasPoint(pt.x, pt.y, w, h, seamlessWrapMode) ??
-              clampCanvasPoint(pt, w, h)
-            : clampCanvasPoint(pt, w, h)
-        pickColorAtCanvasPoint(clampedPt, { restorePreviousTool: true })
-        return
-      }
-
       if (tool === 'fill') {
-        if (!activeLayer.visible) return
+        if (!activeLayerEffectivelyVisible) return
         if (toolSettings.fillMode === 'normal') {
           const seedPt =
             seamlessWrapMode !== 'none'
@@ -1919,7 +2031,7 @@ export function useEditorController(options: UseEditorOptions) {
       }
 
       if (tool === 'line') {
-        if (!activeLayer.visible) return
+        if (!activeLayerEffectivelyVisible) return
         if (toolSettings.lineType === 'line') {
           if (stepPhase.kind !== 'line-end') {
             setStepPhase({ kind: 'line-end', start: pt })
@@ -1981,7 +2093,7 @@ export function useEditorController(options: UseEditorOptions) {
       }
 
       if (tool === 'shape') {
-        if (!activeLayer.visible) return
+        if (!activeLayerEffectivelyVisible) return
         if (stepPhase.kind !== 'shape-end') {
           setStepPhase({ kind: 'shape-end', start: pt })
           playUiTick('step', soundEnabled)
@@ -2138,6 +2250,9 @@ export function useEditorController(options: UseEditorOptions) {
     [
       project,
       activeLayer,
+      activeLayerIsGroup,
+      activeLayerEffectivelyVisible,
+      activeLayerEffectivelyLocked,
       activeLayerCanvasView,
       isPlaying,
       moveSession,
@@ -2543,6 +2658,8 @@ export function useEditorController(options: UseEditorOptions) {
       )
       if (!mutated) return false
 
+      const normalizedLayers = normalizeLayerTreeOrder(mutated.layers)
+
       let resolvedTl: TimelineState
       if (mutated.timeline) {
         resolvedTl = {
@@ -2557,19 +2674,22 @@ export function useEditorController(options: UseEditorOptions) {
         const nextCelBuffers: Record<string, CelBufferRuntime> = {
           ...curTl.celBuffers,
         }
-        const survivingLayerIds = new Set(mutated.layers.map((l) => l.id))
+        const survivingRasterIds = new Set(
+          normalizedLayers.filter((l) => !isGroupLayer(l)).map((l) => l.id)
+        )
         const prevLayerMap = new Map(layers.map((l) => [l.id, l]))
 
         for (const [k, v] of Object.entries(curTl.cels)) {
           const sep = k.indexOf(':')
           if (sep < 0) continue
           const lId = k.slice(0, sep)
-          if (survivingLayerIds.has(lId)) {
+          if (survivingRasterIds.has(lId)) {
             nextCels[k] = v
           }
         }
 
-        for (const nl of mutated.layers) {
+        for (const nl of normalizedLayers) {
+          if (isGroupLayer(nl)) continue
           const existedBefore = prevLayerMap.has(nl.id)
           const activeKey = makeCellKey(nl.id, curTl.activeFrameId)
 
@@ -2634,7 +2754,7 @@ export function useEditorController(options: UseEditorOptions) {
       }
 
       const projectedLayers = projectFrameLayers(
-        mutated.layers,
+        normalizedLayers,
         resolvedTl.cels,
         resolvedTl.celBuffers,
         resolvedTl.activeFrameId,
@@ -2687,6 +2807,9 @@ export function useEditorController(options: UseEditorOptions) {
         defaultFrameDurationMs: resolvedTl.defaultFrameDurationMs,
         playbackDirection: resolvedTl.playbackDirection,
         loopPlayback: resolvedTl.loopPlayback,
+        tags: resolvedTl.tags ?? [],
+        showAnimationTags: Boolean(resolvedTl.showAnimationTags),
+        activeTagId: resolvedTl.activeTagId ?? null,
         palette: resolvedPalette,
       }
       timelineRef.current = resolvedTl
@@ -2730,9 +2853,18 @@ export function useEditorController(options: UseEditorOptions) {
     if (layers.length >= MAX_LAYERS) return false
     return executeStructuralChange('Add Layer', (curr, currActive, w, h) => {
       const newId = generateId('layer')
+      const activeObj = curr.find((l) => l.id === currActive)
+      const inheritedParentId = activeObj
+        ? isGroupLayer(activeObj)
+          ? activeObj.id
+          : activeObj.parentId ?? null
+        : null
+      const rasterCount = curr.filter((l) => !isGroupLayer(l)).length
       const newLayer: LayerRuntime = {
         id: newId,
-        name: `Layer ${curr.length + 1}`,
+        name: `Layer ${rasterCount + 1}`,
+        kind: 'layer',
+        parentId: inheritedParentId,
         visible: true,
         opacity: 100,
         blendMode: 'normal',
@@ -2744,21 +2876,222 @@ export function useEditorController(options: UseEditorOptions) {
         data: createPixelBuffer(w, h),
       }
       const idx = curr.findIndex((l) => l.id === currActive)
-      const insertAt = idx >= 0 ? idx + 1 : curr.length
+      const insertAt =
+        idx >= 0 ? (isGroupLayer(activeObj) ? idx : idx + 1) : curr.length
       const next = [...curr.slice(0, insertAt), newLayer, ...curr.slice(insertAt)]
       return { width: w, height: h, layers: next, activeLayerId: newId }
     })
   }, [layers.length, executeStructuralChange])
+
+  const addNewLayerGroup = useCallback(
+    (name?: string): boolean => {
+      if (layers.length >= MAX_LAYERS) return false
+      return executeStructuralChange('Add Layer Group', (curr, currActive, w, h) => {
+        const groupId = generateId('group')
+        const activeObj = curr.find((l) => l.id === currActive)
+        const parentGroupId = activeObj ? activeObj.parentId ?? null : null
+        const groupCount = curr.filter((l) => isGroupLayer(l)).length
+        const newGroup: LayerRuntime = {
+          id: groupId,
+          name: name?.trim() || `Group ${groupCount + 1}`,
+          kind: 'group',
+          parentId: parentGroupId,
+          collapsed: false,
+          visible: true,
+          locked: false,
+          opacity: 100,
+          blendMode: 'normal',
+          clipping: false,
+          offsetX: 0,
+          offsetY: 0,
+          dataWidth: 1,
+          dataHeight: 1,
+          data: createPixelBuffer(1, 1),
+        }
+        const idx = curr.findIndex((l) => l.id === currActive)
+        const insertAt = idx >= 0 ? idx + 1 : curr.length
+        const next = [...curr.slice(0, insertAt), newGroup, ...curr.slice(insertAt)]
+        return { width: w, height: h, layers: next, activeLayerId: currActive }
+      })
+    },
+    [layers.length, executeStructuralChange]
+  )
+
+  const toggleGroupCollapsed = useCallback((groupId: string) => {
+    setLayers((prev) => {
+      const idx = prev.findIndex((l) => l.id === groupId && isGroupLayer(l))
+      if (idx < 0) return prev
+      const next = prev.map((l, i) =>
+        i === idx ? { ...l, collapsed: !l.collapsed } : l
+      )
+      if (projectRef.current) {
+        persistCommittedState(
+          projectRef.current,
+          next,
+          paletteRef.current,
+          selectedColorIndexRef.current,
+          activeLayerIdRef.current
+        )
+      }
+      return next
+    })
+  }, [persistCommittedState])
+
+  const setLayerParentGroup = useCallback(
+    (layerId: string, parentGroupId: string | null): boolean => {
+      return executeStructuralChange(
+        'Move Layer to Group',
+        (curr, currActive, w, h) => {
+          const target = curr.find((l) => l.id === layerId)
+          if (!target) return null
+          if (parentGroupId) {
+            const parentGroup = curr.find(
+              (l) => l.id === parentGroupId && isGroupLayer(l)
+            )
+            if (!parentGroup || parentGroup.id === layerId) return null
+            if (isGroupLayer(target)) {
+              const desc = getDescendantLayerIds(target.id, curr)
+              if (desc.includes(parentGroupId)) return null
+            }
+          }
+          if ((target.parentId ?? null) === (parentGroupId ?? null)) {
+            return null
+          }
+          const next = curr.map((l) =>
+            l.id === layerId ? { ...l, parentId: parentGroupId ?? null } : l
+          )
+          return {
+            width: w,
+            height: h,
+            layers: normalizeLayerTreeOrder(next),
+            activeLayerId: currActive,
+          }
+        }
+      )
+    },
+    [executeStructuralChange]
+  )
+
+  const moveLayerByTreeDrop = useCallback(
+    (
+      draggingId: string,
+      targetId: string,
+      position: LayerTreeDropPosition
+    ): boolean => {
+      return executeStructuralChange(
+        'Reorder / Group Layer',
+        (curr, currActive, w, h) => {
+          const moved = moveLayerInTreeByDrop(
+            curr,
+            draggingId,
+            targetId,
+            position
+          )
+          if (!moved) return null
+          return {
+            width: w,
+            height: h,
+            layers: moved,
+            activeLayerId: currActive,
+          }
+        }
+      )
+    },
+    [executeStructuralChange]
+  )
 
   const duplicateLayer = useCallback(
     (layerId: string): boolean => {
       if (layers.length >= MAX_LAYERS) return false
       return executeStructuralChange(
         'Duplicate Layer',
-        (curr, _currActive, w, h, curTl) => {
+        (curr, currActive, w, h, curTl) => {
           const idx = curr.findIndex((l) => l.id === layerId)
           if (idx < 0) return null
           const src = curr[idx]!
+
+          if (isGroupLayer(src)) {
+            const descIds = getDescendantLayerIds(src.id, curr)
+            const subtreeSet = new Set<string>([src.id, ...descIds])
+            const subtreeNodes = curr.filter((l) => subtreeSet.has(l.id))
+            if (curr.length + subtreeNodes.length > MAX_LAYERS) return null
+
+            const idRemap = new Map<string, string>()
+            for (const n of subtreeNodes) {
+              idRemap.set(
+                n.id,
+                generateId(isGroupLayer(n) ? 'group' : 'layer')
+              )
+            }
+            const nextCels: CelMap = { ...curTl.cels }
+            const nextCelBuffers: Record<string, CelBufferRuntime> = {
+              ...curTl.celBuffers,
+            }
+            const clonedNodes: LayerRuntime[] = subtreeNodes.map((n) => {
+              const mappedId = idRemap.get(n.id)!
+              const mappedParent =
+                n.id === src.id
+                  ? src.parentId ?? null
+                  : n.parentId && idRemap.has(n.parentId)
+                    ? idRemap.get(n.parentId)!
+                    : src.parentId ?? null
+              if (!isGroupLayer(n)) {
+                const clonedCelIdMap = new Map<string, string>()
+                for (const f of curTl.frames) {
+                  const srcRef = curTl.cels[makeCellKey(n.id, f.id)]
+                  const dstKey = makeCellKey(mappedId, f.id)
+                  if (
+                    !srcRef ||
+                    srcRef.kind === 'empty' ||
+                    !nextCelBuffers[srcRef.celId]
+                  ) {
+                    nextCels[dstKey] = { kind: 'empty' }
+                  } else {
+                    let mappedCelId = clonedCelIdMap.get(srcRef.celId)
+                    if (!mappedCelId) {
+                      mappedCelId = generateId('cel')
+                      clonedCelIdMap.set(srcRef.celId, mappedCelId)
+                      const sb = nextCelBuffers[srcRef.celId]!
+                      nextCelBuffers[mappedCelId] = {
+                        id: mappedCelId,
+                        offsetX: sb.offsetX,
+                        offsetY: sb.offsetY,
+                        dataWidth: sb.dataWidth,
+                        dataHeight: sb.dataHeight,
+                        data: new Uint8Array(sb.data),
+                      }
+                    }
+                    nextCels[dstKey] = { kind: 'cel', celId: mappedCelId }
+                  }
+                }
+              }
+              return {
+                ...n,
+                id: mappedId,
+                name: n.id === src.id ? `${n.name} Copy` : n.name,
+                parentId: mappedParent,
+                data: new Uint8Array(n.data),
+              }
+            })
+
+            const next = [
+              ...curr.slice(0, idx + 1),
+              ...clonedNodes,
+              ...curr.slice(idx + 1),
+            ]
+            return {
+              width: w,
+              height: h,
+              layers: next,
+              activeLayerId: currActive,
+              timeline: {
+                ...curTl,
+                cels: nextCels,
+                celBuffers: nextCelBuffers,
+              },
+            }
+          }
+
           const newId = generateId('layer')
           const copy: LayerRuntime = {
             ...src,
@@ -2816,22 +3149,53 @@ export function useEditorController(options: UseEditorOptions) {
 
   const deleteLayer = useCallback(
     (layerId: string): boolean => {
-      if (layers.length <= 1) return false
       return executeStructuralChange('Delete Layer', (curr, currActive, w, h) => {
         const idx = curr.findIndex((l) => l.id === layerId)
-        if (idx < 0 || curr.length <= 1) return null
+        if (idx < 0) return null
+        const target = curr[idx]!
+
+        if (isGroupLayer(target)) {
+          const reparented = curr
+            .filter((l) => l.id !== layerId)
+            .map((l) =>
+              l.parentId === layerId
+                ? { ...l, parentId: target.parentId ?? null }
+                : l
+            )
+          if (reparented.filter((l) => !isGroupLayer(l)).length < 1) return null
+          const nextRaster =
+            reparented.find((l) => l.id === currActive) ??
+            reparented.find((l) => !isGroupLayer(l)) ??
+            reparented[0]!
+          return {
+            width: w,
+            height: h,
+            layers: reparented,
+            activeLayerId: nextRaster.id,
+          }
+        }
+
+        const remainingRasters = curr.filter(
+          (l) => l.id !== layerId && !isGroupLayer(l)
+        )
+        if (remainingRasters.length < 1) return null
         const next = curr.filter((l) => l.id !== layerId)
         if (next.length > 0 && next[0]!.clipping) {
           next[0] = { ...next[0]!, clipping: false }
         }
         const nextActive =
           currActive === layerId
-            ? next[Math.max(0, idx - 1)]!.id
+            ? (
+                next
+                  .slice(0, idx)
+                  .reverse()
+                  .find((l) => !isGroupLayer(l)) ?? remainingRasters[0]!
+              ).id
             : currActive
         return { width: w, height: h, layers: next, activeLayerId: nextActive }
       })
     },
-    [layers.length, executeStructuralChange]
+    [executeStructuralChange]
   )
 
   const mergeLayerDown = useCallback(
@@ -2841,8 +3205,19 @@ export function useEditorController(options: UseEditorOptions) {
         (curr, _currActive, w, h, curTl, curPal) => {
           const idx = curr.findIndex((l) => l.id === layerId)
           if (idx <= 0) return null
-          const lower = curr[idx - 1]!
           const upper = curr[idx]!
+          if (isGroupLayer(upper)) return null
+          let lowerIdx = -1
+          for (let j = idx - 1; j >= 0; j--) {
+            const cand = curr[j]!
+            if (isGroupLayer(cand)) continue
+            if ((cand.parentId ?? null) === (upper.parentId ?? null)) {
+              lowerIdx = j
+              break
+            }
+          }
+          if (lowerIdx < 0) return null
+          const lower = curr[lowerIdx]!
 
           let workingPalette = normalizeProjectPalette(curPal)
           const nextCels: CelMap = {}
@@ -2914,11 +3289,9 @@ export function useEditorController(options: UseEditorOptions) {
             dataHeight: merged.dataHeight,
             data: merged.data,
           }
-          const next = [
-            ...curr.slice(0, idx - 1),
-            mergedLayer,
-            ...curr.slice(idx + 1),
-          ]
+          const next = curr
+            .filter((l) => l.id !== upper.id)
+            .map((l) => (l.id === lower.id ? mergedLayer : l))
           return {
             width: w,
             height: h,
@@ -2987,7 +3360,9 @@ export function useEditorController(options: UseEditorOptions) {
     const ok = executeStructuralChange(
       'Merge Selected Layers',
       (curr, currActive, w, h, _curTl, curPal) => {
-        const selectedInOrder = curr.filter((l) => selectedSet.has(l.id))
+        const selectedInOrder = curr.filter(
+          (l) => selectedSet.has(l.id) && !isGroupLayer(l)
+        )
         if (selectedInOrder.length < 2) return null
 
         let workingPalette = normalizeProjectPalette(curPal)
@@ -3043,20 +3418,28 @@ export function useEditorController(options: UseEditorOptions) {
   const deleteSelectedLayers = useCallback((): boolean => {
     if (selectedLayerIds.length === 0) return false
     const selectedSet = new Set(selectedLayerIds)
-    const remainingCount = layers.filter((l) => !selectedSet.has(l.id)).length
-    if (remainingCount < 1) return false
+    const remainingRasterCount = layers.filter(
+      (l) => !selectedSet.has(l.id) && !isGroupLayer(l)
+    ).length
+    if (remainingRasterCount < 1) return false
 
     const ok = executeStructuralChange(
       'Delete Selected Layers',
       (curr, currActive, w, h) => {
-        const next = curr.filter((l) => !selectedSet.has(l.id))
-        if (next.length < 1) return null
+        const next = curr
+          .filter((l) => !selectedSet.has(l.id))
+          .map((l) =>
+            l.parentId && selectedSet.has(l.parentId)
+              ? { ...l, parentId: null }
+              : l
+          )
+        if (next.filter((l) => !isGroupLayer(l)).length < 1) return null
         if (next[0]!.clipping) {
           next[0] = { ...next[0]!, clipping: false }
         }
         const nextActive = next.some((l) => l.id === currActive)
           ? currActive
-          : next[next.length - 1]!.id
+          : (next.find((l) => !isGroupLayer(l)) ?? next[next.length - 1]!).id
         return { width: w, height: h, layers: next, activeLayerId: nextActive }
       }
     )
@@ -3111,7 +3494,7 @@ export function useEditorController(options: UseEditorOptions) {
     (layerId: string) => {
       if (!project) return
       const target = layers.find((l) => l.id === layerId)
-      if (!target) return
+      if (!target || isGroupLayer(target)) return
       const clearedLayer: LayerRuntime = {
         ...target,
         offsetX: 0,
@@ -3129,7 +3512,7 @@ export function useEditorController(options: UseEditorOptions) {
     (layerId: string): boolean => {
       if (!project) return false
       const target = layers.find((l) => l.id === layerId)
-      if (!target) return false
+      if (!target || isGroupLayer(target)) return false
       const view = extractLayerCanvasView(target, project.width, project.height)
       updateClipboard({
         width: project.width,
@@ -3148,7 +3531,7 @@ export function useEditorController(options: UseEditorOptions) {
     (layerId: string, dir: 'horizontal' | 'vertical') => {
       if (!project) return
       const target = layers.find((l) => l.id === layerId)
-      if (!target) return
+      if (!target || isGroupLayer(target)) return
       const flipped = flipLayerAroundCanvas(
         target,
         project.width,
@@ -3166,7 +3549,7 @@ export function useEditorController(options: UseEditorOptions) {
       const sy = Math.trunc(dy)
       if (!project || (sx === 0 && sy === 0)) return
       const target = layers.find((l) => l.id === layerId)
-      if (!target) return
+      if (!target || isGroupLayer(target)) return
 
       const beforeOx = target.offsetX ?? 0
       const beforeOy = target.offsetY ?? 0
@@ -4113,6 +4496,9 @@ export function useEditorController(options: UseEditorOptions) {
       cels: curTl.cels,
       celBuffers: curTl.celBuffers,
       activeFrameId: curTl.activeFrameId,
+      tags: curTl.tags,
+      showAnimationTags: curTl.showAnimationTags,
+      activeTagId: curTl.activeTagId,
     })
     if (!prev) return
 
@@ -4127,12 +4513,22 @@ export function useEditorController(options: UseEditorOptions) {
             cels: prev.cels,
             celBuffers: prev.celBuffers,
             activeFrameId: prev.activeFrameId,
+            ...(prev.tags !== undefined ? { tags: prev.tags } : {}),
+            ...(prev.showAnimationTags !== undefined
+              ? { showAnimationTags: prev.showAnimationTags }
+              : {}),
+            ...(prev.activeTagId !== undefined
+              ? { activeTagId: prev.activeTagId }
+              : {}),
           }
         : createSingleFrameTimelineFromLayers(prev.layers, {
             frameId: curTl.activeFrameId,
             defaultFrameDurationMs: curTl.defaultFrameDurationMs,
             playbackDirection: curTl.playbackDirection,
             loopPlayback: curTl.loopPlayback,
+            tags: curTl.tags,
+            showAnimationTags: curTl.showAnimationTags,
+            activeTagId: curTl.activeTagId,
           })
 
     timelineRef.current = nextTl
@@ -4147,6 +4543,9 @@ export function useEditorController(options: UseEditorOptions) {
       frames: nextTl.frames,
       cels: nextTl.cels,
       activeFrameId: nextTl.activeFrameId,
+      tags: nextTl.tags ?? [],
+      showAnimationTags: Boolean(nextTl.showAnimationTags),
+      activeTagId: nextTl.activeTagId ?? null,
       palette: normPal,
     }
     const safeIdx =
@@ -4207,6 +4606,9 @@ export function useEditorController(options: UseEditorOptions) {
       cels: curTl.cels,
       celBuffers: curTl.celBuffers,
       activeFrameId: curTl.activeFrameId,
+      tags: curTl.tags,
+      showAnimationTags: curTl.showAnimationTags,
+      activeTagId: curTl.activeTagId,
     })
     if (!next) return
 
@@ -4221,12 +4623,22 @@ export function useEditorController(options: UseEditorOptions) {
             cels: next.cels,
             celBuffers: next.celBuffers,
             activeFrameId: next.activeFrameId,
+            ...(next.tags !== undefined ? { tags: next.tags } : {}),
+            ...(next.showAnimationTags !== undefined
+              ? { showAnimationTags: next.showAnimationTags }
+              : {}),
+            ...(next.activeTagId !== undefined
+              ? { activeTagId: next.activeTagId }
+              : {}),
           }
         : createSingleFrameTimelineFromLayers(next.layers, {
             frameId: curTl.activeFrameId,
             defaultFrameDurationMs: curTl.defaultFrameDurationMs,
             playbackDirection: curTl.playbackDirection,
             loopPlayback: curTl.loopPlayback,
+            tags: curTl.tags,
+            showAnimationTags: curTl.showAnimationTags,
+            activeTagId: curTl.activeTagId,
           })
 
     timelineRef.current = nextTl
@@ -4241,6 +4653,9 @@ export function useEditorController(options: UseEditorOptions) {
       frames: nextTl.frames,
       cels: nextTl.cels,
       activeFrameId: nextTl.activeFrameId,
+      tags: nextTl.tags ?? [],
+      showAnimationTags: Boolean(nextTl.showAnimationTags),
+      activeTagId: nextTl.activeTagId ?? null,
       palette: normPal,
     }
     const safeIdx =
@@ -4951,6 +5366,213 @@ export function useEditorController(options: UseEditorOptions) {
     [project, persistCommittedState, layers, palette, selectedColorIndex, activeLayerId]
   )
 
+  const setShowAnimationTags = useCallback(
+    (show: boolean) => {
+      if (!project) return
+      const curTl = timelineRef.current
+      const nextActiveTagId = show ? curTl.activeTagId ?? null : null
+      const nextTl: TimelineState = {
+        ...curTl,
+        showAnimationTags: show,
+        activeTagId: nextActiveTagId,
+      }
+      timelineRef.current = nextTl
+      setTimeline(nextTl)
+      persistCommittedState(
+        { ...project, showAnimationTags: show, activeTagId: nextActiveTagId },
+        layers,
+        palette,
+        selectedColorIndex,
+        activeLayerId,
+        nextTl
+      )
+    },
+    [project, persistCommittedState, layers, palette, selectedColorIndex, activeLayerId]
+  )
+
+  const setActiveTagId = useCallback(
+    (tagId: string | null) => {
+      if (!project) return
+      const curTl = timelineRef.current
+      const validTag = tagId
+        ? (curTl.tags ?? []).find((t) => t.id === tagId) ?? null
+        : null
+      const resolvedId = validTag ? validTag.id : null
+      const nextTl: TimelineState = {
+        ...curTl,
+        activeTagId: resolvedId,
+      }
+      timelineRef.current = nextTl
+      setTimeline(nextTl)
+      if (validTag) {
+        const curIdx = curTl.frames.findIndex((f) => f.id === curTl.activeFrameId)
+        if (curIdx < validTag.fromFrame || curIdx > validTag.toFrame) {
+          const jumpFrame = curTl.frames[validTag.fromFrame]
+          if (jumpFrame) {
+            selectFrame(jumpFrame.id)
+            return
+          }
+        }
+      }
+      persistCommittedState(
+        { ...project, activeTagId: resolvedId },
+        layers,
+        palette,
+        selectedColorIndex,
+        activeLayerId,
+        nextTl
+      )
+    },
+    [
+      project,
+      selectFrame,
+      persistCommittedState,
+      layers,
+      palette,
+      selectedColorIndex,
+      activeLayerId,
+    ]
+  )
+
+  const addAnimationTag = useCallback(
+    (tagInput?: Partial<Omit<AnimationTag, 'id'>>): string | null => {
+      let createdId: string | null = null
+      const ok = executeStructuralChange(
+        'Add Animation Tag',
+        (curr, currActive, w, h, curTl) => {
+          const curIdx = Math.max(
+            0,
+            curTl.frames.findIndex((f) => f.id === curTl.activeFrameId)
+          )
+          const existingTags = curTl.tags ?? []
+          const paletteCycle = [
+            '#E65A5A',
+            '#4A9E5C',
+            '#4B7BEC',
+            '#D98B2B',
+            '#9B59B6',
+            '#2D98DA',
+          ]
+          const newId = generateId('tag')
+          createdId = newId
+          const rawTag: AnimationTag = {
+            id: newId,
+            name: tagInput?.name?.trim() || `Tag ${existingTags.length + 1}`,
+            fromFrame: tagInput?.fromFrame ?? curIdx,
+            toFrame:
+              tagInput?.toFrame ??
+              Math.min(curTl.frames.length - 1, Math.max(curIdx, curTl.frames.length - 1)),
+            direction: tagInput?.direction ?? 'forward',
+            color:
+              tagInput?.color ??
+              paletteCycle[existingTags.length % paletteCycle.length]!,
+          }
+          const nextTags = normalizeAnimationTags(
+            [...existingTags, rawTag],
+            curTl.frames.length
+          )
+          return {
+            width: w,
+            height: h,
+            layers: curr,
+            activeLayerId: currActive,
+            timeline: {
+              ...curTl,
+              tags: nextTags,
+              showAnimationTags: true,
+              activeTagId: newId,
+            },
+          }
+        }
+      )
+      return ok ? createdId : null
+    },
+    [executeStructuralChange]
+  )
+
+  const updateAnimationTag = useCallback(
+    (
+      tagId: string,
+      patch: Partial<Omit<AnimationTag, 'id'>>
+    ): boolean => {
+      return executeStructuralChange(
+        'Update Animation Tag',
+        (curr, currActive, w, h, curTl) => {
+          const existingTags = curTl.tags ?? []
+          const maxFrameIdx = Math.max(0, curTl.frames.length - 1)
+          if (!existingTags.some((t) => t.id === tagId)) return null
+          const updatedRaw = existingTags.map((t) => {
+            if (t.id !== tagId) return t
+            let nextFrom =
+              patch.fromFrame !== undefined
+                ? Math.max(0, Math.min(maxFrameIdx, Math.trunc(patch.fromFrame)))
+                : t.fromFrame
+            let nextTo =
+              patch.toFrame !== undefined
+                ? Math.max(0, Math.min(maxFrameIdx, Math.trunc(patch.toFrame)))
+                : t.toFrame
+            if (
+              patch.fromFrame !== undefined &&
+              patch.toFrame === undefined &&
+              nextFrom > nextTo
+            ) {
+              nextTo = nextFrom
+            } else if (
+              patch.toFrame !== undefined &&
+              patch.fromFrame === undefined &&
+              nextTo < nextFrom
+            ) {
+              nextFrom = nextTo
+            }
+            return {
+              ...t,
+              ...patch,
+              fromFrame: nextFrom,
+              toFrame: nextTo,
+            }
+          })
+          const nextTags = normalizeAnimationTags(updatedRaw, curTl.frames.length)
+          return {
+            width: w,
+            height: h,
+            layers: curr,
+            activeLayerId: currActive,
+            timeline: {
+              ...curTl,
+              tags: nextTags,
+            },
+          }
+        }
+      )
+    },
+    [executeStructuralChange]
+  )
+
+  const deleteAnimationTag = useCallback(
+    (tagId: string): boolean => {
+      return executeStructuralChange(
+        'Delete Animation Tag',
+        (curr, currActive, w, h, curTl) => {
+          const existingTags = curTl.tags ?? []
+          if (!existingTags.some((t) => t.id === tagId)) return null
+          const nextTags = existingTags.filter((t) => t.id !== tagId)
+          return {
+            width: w,
+            height: h,
+            layers: curr,
+            activeLayerId: currActive,
+            timeline: {
+              ...curTl,
+              tags: nextTags,
+              activeTagId: curTl.activeTagId === tagId ? null : curTl.activeTagId ?? null,
+            },
+          }
+        }
+      )
+    },
+    [executeStructuralChange]
+  )
+
   const togglePlay = useCallback(() => {
     if (timelineRef.current.frames.length <= 1) return
     setIsPlaying((prev) => !prev)
@@ -4961,6 +5583,20 @@ export function useEditorController(options: UseEditorOptions) {
     playStepCursorRef.current = 0
     const curTl = timelineRef.current
     if (curTl.frames.length >= 2) {
+      const activeTag = curTl.activeTagId
+        ? (curTl.tags ?? []).find((t) => t.id === curTl.activeTagId) ?? null
+        : null
+      if (activeTag) {
+        const targetIdx =
+          activeTag.direction === 'reverse'
+            ? activeTag.toFrame
+            : activeTag.fromFrame
+        const tf = curTl.frames[targetIdx]
+        if (tf && tf.id !== curTl.activeFrameId) {
+          selectFrame(tf.id)
+        }
+        return
+      }
       const targetFrame =
         curTl.playbackDirection === 'reverse'
           ? curTl.frames[curTl.frames.length - 1]
@@ -4980,11 +5616,21 @@ export function useEditorController(options: UseEditorOptions) {
       return
     }
 
-    const seq = computePlaybackFrameIndices(
-      timeline.frames.length,
-      timeline.playbackDirection,
-      !timeline.loopPlayback
-    )
+    const activeTag = timeline.activeTagId
+      ? (timeline.tags ?? []).find((t) => t.id === timeline.activeTagId) ?? null
+      : null
+
+    const seq = activeTag
+      ? computeTagPlaybackFrameIndices(
+          timeline.frames.length,
+          activeTag,
+          !timeline.loopPlayback
+        )
+      : computePlaybackFrameIndices(
+          timeline.frames.length,
+          timeline.playbackDirection,
+          !timeline.loopPlayback
+        )
     if (seq.length === 0) return
 
     const curFrameIdx = timeline.frames.findIndex(
@@ -5044,6 +5690,8 @@ export function useEditorController(options: UseEditorOptions) {
     timeline.activeFrameId,
     timeline.playbackDirection,
     timeline.loopPlayback,
+    timeline.tags,
+    timeline.activeTagId,
     playbackSpeed,
     layers,
   ])
@@ -5224,6 +5872,10 @@ export function useEditorController(options: UseEditorOptions) {
     invertCurrentSelection,
     clearCurrentSelection,
     addNewLayer,
+    addNewLayerGroup,
+    toggleGroupCollapsed,
+    setLayerParentGroup,
+    moveLayerByTreeDrop,
     duplicateLayer,
     deleteLayer,
     mergeLayerDown,
@@ -5279,6 +5931,11 @@ export function useEditorController(options: UseEditorOptions) {
     setPlaybackSpeed,
     setPlaybackDirection,
     setLoopPlayback,
+    setShowAnimationTags,
+    setActiveTagId,
+    addAnimationTag,
+    updateAnimationTag,
+    deleteAnimationTag,
     onionSkin,
     updateOnionSkin,
     onionPrevBuffer,

@@ -1,5 +1,6 @@
 import { zipSync } from 'fflate'
 import type {
+  AnimationTag,
   CelBufferRuntime,
   CelMap,
   FrameMeta,
@@ -17,27 +18,38 @@ import {
 } from './compositor'
 import {
   computePlaybackFrameIndices,
+  computeTagPlaybackFrameIndices,
   projectFrameLayers,
 } from './animation'
 import { encodeAnimatedGif } from './gifEncoder'
 import { generateSpriteSheet, type SpriteSheetLayout } from './spriteSheet'
 import { encodeAsepriteBytes } from './aseprite'
+import { encodeLayersToPsdBytes } from './psdExport'
+import { encodeFramesToApngBytes } from './apngEncoder'
+import { encodeFramesToMp4Blob, encodeFramesToWebmBlob } from './videoExport'
+import { encodeDotdotFileFromRuntime, exportDotdotFileFromDb } from './dotdotFile'
 
 export type StillExportFormat =
   | 'png'
+  | 'psd'
   | 'svg'
   | 'webp'
   | 'bmp'
   | 'jpeg'
   | 'ico'
   | 'aseprite'
+  | 'dotdot'
 
 export type AnimationExportFormat =
   | 'gif'
+  | 'apng'
+  | 'webm'
+  | 'mp4'
   | 'svg-anim'
   | 'spritesheet'
   | 'png-zip'
   | 'aseprite'
+  | 'dotdot'
 
 /**
  * Generate a crisp, zero-blur SVG vector artwork from a 1x RGBA buffer using horizontal run-length `<rect>` merging.
@@ -431,6 +443,7 @@ export interface CompositeTimelineFramesInput {
   fallbackSingleFrameLayers?: readonly LayerRuntime[]
   direction?: PlaybackDirection
   loop?: boolean
+  tag?: AnimationTag | null
 }
 
 export function buildOrderedCompositeFrames1x(
@@ -447,6 +460,7 @@ export function buildOrderedCompositeFrames1x(
     fallbackSingleFrameLayers,
     direction = 'forward',
     loop = true,
+    tag = null,
   } = input
 
   const rawFrames =
@@ -474,11 +488,9 @@ export function buildOrderedCompositeFrames1x(
           },
         ]
 
-  const indices = computePlaybackFrameIndices(
-    rawFrames.length,
-    direction,
-    !loop
-  )
+  const indices = tag
+    ? computeTagPlaybackFrameIndices(rawFrames.length, tag, !loop)
+    : computePlaybackFrameIndices(rawFrames.length, direction, !loop)
   return indices.map((idx) => rawFrames[idx]!)
 }
 
@@ -487,5 +499,11 @@ export {
   encodeAnimatedGif,
   generateSpriteSheet,
   encodeAsepriteBytes,
+  encodeLayersToPsdBytes,
+  encodeFramesToApngBytes,
+  encodeFramesToWebmBlob,
+  encodeFramesToMp4Blob,
+  encodeDotdotFileFromRuntime,
+  exportDotdotFileFromDb,
   type SpriteSheetLayout,
 }

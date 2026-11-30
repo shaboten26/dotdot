@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
+  AnimationTag,
   CelBufferRuntime,
   CelMap,
   FrameMeta,
   LayerMeta,
   LayerRuntime,
+  PlaybackDirection,
   ProjectPalette,
   ProjectRecord,
 } from '../../types'
@@ -14,6 +16,12 @@ import {
   type AsepriteWarningItem,
   type ParsedAsepriteDocument,
 } from '../../engine/aseprite'
+import {
+  encodeDotdotFileFromRuntime,
+  exportDotdotFileFromDb,
+} from '../../engine/dotdotFile'
+import { isGroupLayer } from '../../engine/layerGroup'
+import { MAX_CANVAS_SIZE } from '../../engine/pixelBuffer'
 import { createImportedProject } from '../../db/database'
 import { Modal } from './Modal'
 import { PixelIcon } from './PixelIcon'
@@ -40,7 +48,7 @@ function formatAseWarning(item: AsepriteWarningItem): string {
     case 'layer-limit-truncated':
       return `レイヤー数が上限を超えるため (${item.detail}) 上限枚数まで読み込まれます。`
     case 'canvas-size-exceeded':
-      return `キャンバスサイズ (${item.detail}) がdotdotの上限 (256×256) を超えているため読み込めません。`
+      return `キャンバスサイズ (${item.detail}) がdotdotの上限 (${MAX_CANVAS_SIZE}×${MAX_CANVAS_SIZE}) を超えているため読み込めません。`
     case 'clipping-note':
       return item.detail
     case 'colors-quantized':
@@ -104,17 +112,23 @@ export function ImportAsepriteModal({
     if (!parsed || !parsed.fitsCanvasLimit || busy) return
     setBusy(true)
     try {
+      const preferredActive =
+        [...parsed.layers].reverse().find((l) => !isGroupLayer(l)) ??
+        parsed.layers[parsed.layers.length - 1]
       const created = await createImportedProject({
         name: projectName.trim() || 'Aseprite Artwork',
         width: parsed.width,
         height: parsed.height,
         layers: parsed.layers,
-        activeLayerId: parsed.layers[parsed.layers.length - 1]?.id,
+        activeLayerId: preferredActive?.id,
         timeline: {
           frames: parsed.frames,
           cels: parsed.cels,
           celBuffers: parsed.celBuffers,
           activeFrameId: parsed.frames[0]?.id,
+          tags: parsed.tags,
+          showAnimationTags: parsed.tags.length > 0,
+          activeTagId: null,
         },
         palette: {
           ...parsed.palette,
@@ -284,6 +298,7 @@ interface ExportAsepriteModalProps {
   fallbackSingleFrameLayers?: readonly LayerRuntime[]
   palette?: ProjectPalette
   paletteColors: readonly string[]
+  tags?: readonly AnimationTag[]
   onExported?: () => void
 }
 
@@ -300,6 +315,7 @@ export function ExportAsepriteModal({
   fallbackSingleFrameLayers,
   palette,
   paletteColors,
+  tags,
   onExported,
 }: ExportAsepriteModalProps) {
   const { t } = useI18n()
@@ -316,6 +332,7 @@ export function ExportAsepriteModal({
       fallbackSingleFrameLayers,
       palette,
       paletteColors,
+      tags,
     })
   }, [
     open,
@@ -328,6 +345,7 @@ export function ExportAsepriteModal({
     fallbackSingleFrameLayers,
     palette,
     paletteColors,
+    tags,
   ])
 
   const safeBaseName =
@@ -402,6 +420,261 @@ export function ExportAsepriteModal({
           <PixelIcon name="aseprite" size={15} />
           <span>{t('asepriteDownloadBtn')}</span>
         </button>
+      </div>
+    </Modal>
+  )
+}
+
+export interface ExportDotdotModalProps {
+  open: boolean
+  onClose: () => void
+  projectId?: string
+  projectName: string
+  width: number
+  height: number
+  palette: ProjectPalette
+  layers: readonly LayerRuntime[]
+  layerMetas?: readonly LayerMeta[]
+  frames?: readonly FrameMeta[]
+  cels?: CelMap
+  celBuffers?: Readonly<Record<string, CelBufferRuntime>>
+  tags?: readonly AnimationTag[]
+  showAnimationTags?: boolean
+  activeTagId?: string | null
+  activeLayerId?: string
+  activeFrameId?: string
+  selectedColorIndex?: number
+  defaultDirection?: PlaybackDirection
+  defaultLoop?: boolean
+  undoCount?: number
+  redoCount?: number
+  onBeforeExport?: () => Promise<void>
+  onExported?: () => void
+  onShared?: () => void
+  onError?: (msg: string) => void
+}
+
+export function ExportDotdotModal({
+  open,
+  onClose,
+  projectId,
+  projectName,
+  width,
+  height,
+  palette,
+  layers,
+  layerMetas,
+  frames,
+  cels,
+  celBuffers,
+  tags,
+  showAnimationTags,
+  activeTagId,
+  activeLayerId,
+  activeFrameId,
+  selectedColorIndex = 0,
+  defaultDirection = 'forward',
+  defaultLoop = true,
+  undoCount = 0,
+  redoCount = 0,
+  onBeforeExport,
+  onExported,
+  onShared,
+  onError,
+}: ExportDotdotModalProps) {
+  const { t } = useI18n()
+  const [busy, setBusy] = useState(false)
+  const [shareFallbackNotice, setShareFallbackNotice] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setShareFallbackNotice(false)
+    }
+  }, [open])
+
+  const safeBaseName =
+    projectName.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'dotdot-artwork'
+  const effectiveMetas = layerMetas ?? layers
+  const groupCount = effectiveMetas.filter((l) => isGroupLayer(l)).length
+  const rasterCount = effectiveMetas.length - groupCount
+  const frameCount = Math.max(1, frames?.length ?? 1)
+  const tagCount = tags?.length ?? 0
+
+  const buildDotdotBytes = async (): Promise<Uint8Array> => {
+    await onBeforeExport?.()
+    if (projectId) {
+      try {
+        return await exportDotdotFileFromDb(projectId)
+      } catch {
+        // Fallback to runtime encoding if DB row not yet written
+      }
+    }
+    return encodeDotdotFileFromRuntime({
+      projectName,
+      width,
+      height,
+      palette,
+      layers,
+      layerMetas,
+      frames,
+      cels,
+      celBuffers,
+      activeLayerId,
+      activeFrameId,
+      selectedColorIndex,
+      playbackDirection: defaultDirection,
+      loopPlayback: defaultLoop,
+      tags,
+      showAnimationTags,
+      activeTagId,
+    })
+  }
+
+  const handleDownload = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const dotBytes = await buildDotdotBytes()
+      const blob = new Blob([dotBytes.slice().buffer], {
+        type: 'application/octet-stream',
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${safeBaseName}.dotdot`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      onExported?.()
+      onClose()
+    } catch (err) {
+      onError?.(
+        err instanceof Error ? err.message : 'dotdotファイルの保存に失敗しました'
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleShare = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const dotBytes = await buildDotdotBytes()
+      const blob = new Blob([dotBytes.slice().buffer], {
+        type: 'application/octet-stream',
+      })
+      const file = new File([blob], `${safeBaseName}.dotdot`, {
+        type: 'application/octet-stream',
+      })
+      const nav = navigator as Navigator & {
+        canShare?: (data?: ShareData) => boolean
+        share?: (data?: ShareData) => Promise<void>
+      }
+      if (typeof nav.share === 'function') {
+        const canShareFiles =
+          typeof nav.canShare === 'function'
+            ? nav.canShare({ files: [file] })
+            : true
+        if (canShareFiles) {
+          try {
+            await nav.share({ files: [file], title: projectName })
+            onShared?.()
+            onClose()
+            return
+          } catch (err) {
+            if (err instanceof DOMException && err.name === 'AbortError') {
+              return
+            }
+          }
+        }
+      }
+      setShareFallbackNotice(true)
+    } catch (err) {
+      onError?.(
+        err instanceof Error ? err.message : 'dotdotファイルの共有に失敗しました'
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      title={t('exportDotdotTitle')}
+      onClose={onClose}
+      maxWidthClass="max-w-md"
+    >
+      <div className="space-y-3.5" data-testid="export-dotdot-modal">
+        <div className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] space-y-1.5 text-xs">
+          <div className="font-bold text-[var(--accent-teal)] truncate">
+            {safeBaseName}.dotdot
+          </div>
+          <div className="grid grid-cols-2 gap-1 text-[11px] text-[var(--text-secondary)]">
+            <div>
+              サイズ:{' '}
+              <strong className="text-[var(--text-primary)]">
+                {width}×{height}px
+              </strong>
+            </div>
+            <div>
+              レイヤー:{' '}
+              <strong className="text-[var(--text-primary)]">
+                {rasterCount}
+                {groupCount > 0 ? ` (+${groupCount}グループ)` : ''}
+              </strong>
+            </div>
+            <div>
+              フレーム:{' '}
+              <strong className="text-[var(--text-primary)]">
+                {frameCount}
+                {tagCount > 0 ? ` (${tagCount}タグ)` : ''}
+              </strong>
+            </div>
+            <div>
+              履歴:{' '}
+              <strong className="text-[var(--text-primary)]">
+                Undo {undoCount} / Redo {redoCount}
+              </strong>
+            </div>
+          </div>
+        </div>
+
+        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+          {t('dotdotExportNotes')}
+        </p>
+
+        {shareFallbackNotice && (
+          <div className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-amber)] text-xs text-[var(--text-primary)]">
+            {t('shareUnsupportedFallback')}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDownload()}
+            className="pixel-btn pixel-btn-active min-h-[46px] px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 min-w-0"
+            data-testid="download-dotdot-btn"
+          >
+            <PixelIcon name="download" size={15} />
+            <span className="truncate">{t('dotdotDownloadBtn')}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleShare()}
+            className="pixel-btn pixel-btn-teal min-h-[46px] px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 min-w-0"
+            data-testid="share-dotdot-btn"
+          >
+            <PixelIcon name="share" size={15} />
+            <span className="truncate">{t('exportShareFileBtn')}</span>
+          </button>
+        </div>
       </div>
     </Modal>
   )

@@ -98,8 +98,8 @@ const ZH_CN: PartialDictionary = {
   blendMode: '混合模式',
 
   resizeCanvasTitle: '调整画布尺寸',
-  widthPx: '宽度 (1–256px)',
-  heightPx: '高度 (1–256px)',
+  widthPx: '宽度 (1–512px)',
+  heightPx: '高度 (1–512px)',
   resizeAnchorLabel: '对齐锚点（9方向）',
 
   paletteTitle: '调色板与颜色编辑',
@@ -235,7 +235,7 @@ const ZH_CN: PartialDictionary = {
 
   importArtworkBtn: '导入',
   unifiedImportTitle: '导入作品',
-  unifiedImportSelectFile: '选择文件 (PNG / GIF / Aseprite)',
+  unifiedImportSelectFile: '选择文件 (.dotdot / PNG / GIF / Aseprite)',
   exportImageBtn: '导出图像',
   exportAnimationBtn: '导出动画',
   exportCurrentFrameBtn: '导出当前帧',
@@ -372,7 +372,7 @@ const ZH_TW: PartialDictionary = {
 
   importArtworkBtn: '匯入',
   unifiedImportTitle: '匯入作品',
-  unifiedImportSelectFile: '選擇檔案 (PNG / GIF / Aseprite)',
+  unifiedImportSelectFile: '選擇檔案 (.dotdot / PNG / GIF / Aseprite)',
   exportImageBtn: '匯出圖像',
   exportAnimationBtn: '匯出動畫',
   exportCurrentFrameBtn: '匯出目前影格',
