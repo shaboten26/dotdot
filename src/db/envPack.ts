@@ -27,6 +27,7 @@ import {
   normalizeAppSettings,
 } from './database'
 import { exportCompositePngBytes, MAX_LAYERS } from '../engine/compositor'
+import { countRasterLayers } from '../engine/layerGroup'
 import { normalizeProjectPalette } from '../engine/indexedPalette'
 import {
   createPixelBuffer,
@@ -452,15 +453,23 @@ export async function exportEnvironmentPackZip(
   // Ensure any unmigrated records in `targetDb` are converted to 1-byte Indexed Color before exporting v2
   await migrateDatabaseToIndexedColor(targetDb)
 
-  const settings = normalizeAppSettings(
-    (await targetDb.settings.get('app-settings')) ?? DEFAULT_APP_SETTINGS
-  )
-  const palettes = await targetDb.palettes.orderBy('order').toArray()
-  const stamps = await targetDb.stamps.orderBy('order').toArray()
-  const projects = await targetDb.projects.orderBy('order').toArray()
-  const allPixels = await targetDb.layerPixels.toArray()
-  const allCels = await targetDb.celBuffers.toArray()
-  const allHistories = await targetDb.histories.toArray()
+  const { settings, palettes, stamps, projects, allPixels, allCels, allHistories } =
+    await targetDb.transaction(
+      'r',
+      [targetDb.settings, targetDb.palettes, targetDb.stamps, targetDb.projects,
+        targetDb.layerPixels, targetDb.celBuffers, targetDb.histories],
+      async () => ({
+        settings: normalizeAppSettings(
+          (await targetDb.settings.get('app-settings')) ?? DEFAULT_APP_SETTINGS
+        ),
+        palettes: await targetDb.palettes.orderBy('order').toArray(),
+        stamps: await targetDb.stamps.orderBy('order').toArray(),
+        projects: await targetDb.projects.orderBy('order').toArray(),
+        allPixels: await targetDb.layerPixels.toArray(),
+        allCels: await targetDb.celBuffers.toArray(),
+        allHistories: await targetDb.histories.toArray(),
+      })
+    )
 
   const pixelByKey = new Map<string, LayerPixelRecord>()
   for (const row of allPixels) {
@@ -751,7 +760,7 @@ export function inspectAndValidateEnvPack(zipBytes: Uint8Array): ValidatedEnvPac
       proj.height > MAX_CANVAS_SIZE ||
       !Array.isArray(proj.layers) ||
       proj.layers.length < 1 ||
-      proj.layers.length > MAX_LAYERS
+      countRasterLayers(proj.layers) > MAX_LAYERS
     ) {
       throw new Error(`INVALID_PROJECT: Invalid project metadata at ${projPath}`)
     }

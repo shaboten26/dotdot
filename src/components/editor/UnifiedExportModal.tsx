@@ -615,12 +615,9 @@ export function UnifiedExportModal({
 
       if (stillFormat === 'dotdot') {
         await onBeforeProjectExport?.()
-        let dotBytes: Uint8Array
-        if (projectId) {
-          try {
-            dotBytes = await exportDotdotFileFromDb(projectId)
-          } catch {
-            dotBytes = encodeDotdotFileFromRuntime({
+        const dotBytes = projectId
+          ? await exportDotdotFileFromDb(projectId)
+          : encodeDotdotFileFromRuntime({
               projectName,
               width,
               height,
@@ -634,23 +631,6 @@ export function UnifiedExportModal({
               loopPlayback: loop,
               tags,
             })
-          }
-        } else {
-          dotBytes = encodeDotdotFileFromRuntime({
-            projectName,
-            width,
-            height,
-            palette,
-            layers,
-            layerMetas,
-            frames,
-            cels,
-            celBuffers,
-            playbackDirection: direction,
-            loopPlayback: loop,
-            tags,
-          })
-        }
         return {
           blob: new Blob([dotBytes.slice().buffer], {
             type: 'application/octet-stream',
@@ -888,12 +868,9 @@ export function UnifiedExportModal({
 
     if (animFormat === 'dotdot') {
       await onBeforeProjectExport?.()
-      let dotBytes: Uint8Array
-      if (projectId) {
-        try {
-          dotBytes = await exportDotdotFileFromDb(projectId)
-        } catch {
-          dotBytes = encodeDotdotFileFromRuntime({
+      const dotBytes = projectId
+        ? await exportDotdotFileFromDb(projectId)
+        : encodeDotdotFileFromRuntime({
             projectName,
             width,
             height,
@@ -907,23 +884,6 @@ export function UnifiedExportModal({
             loopPlayback: loop,
             tags,
           })
-        }
-      } else {
-        dotBytes = encodeDotdotFileFromRuntime({
-          projectName,
-          width,
-          height,
-          palette,
-          layers,
-          layerMetas,
-          frames,
-          cels,
-          celBuffers,
-          playbackDirection: direction,
-          loopPlayback: loop,
-          tags,
-        })
-      }
       return {
         blob: new Blob([dotBytes.slice().buffer], {
           type: 'application/octet-stream',

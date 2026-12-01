@@ -8,6 +8,11 @@ export function isRasterLayer(layer?: Pick<LayerMeta, 'kind'> | null): boolean {
   return Boolean(layer && layer.kind !== 'group')
 }
 
+/** Groups are organizational nodes, not drawable layers. */
+export function countRasterLayers(layers: readonly (Pick<LayerMeta, 'kind'> | null)[]): number {
+  return layers.reduce((count, layer) => count + Number(isRasterLayer(layer)), 0)
+}
+
 /**
  * Compute nesting depth (`0` for root layers/groups) with cycle protection.
  */

@@ -533,13 +533,7 @@ export function ExportDotdotModal({
 
   const buildDotdotBytes = async (): Promise<Uint8Array> => {
     await onBeforeExport?.()
-    if (projectId) {
-      try {
-        return await exportDotdotFileFromDb(projectId)
-      } catch {
-        // Fallback to runtime encoding if DB row not yet written
-      }
-    }
+    if (projectId) return exportDotdotFileFromDb(projectId)
     return encodeDotdotFileFromRuntime({
       projectName,
       width,

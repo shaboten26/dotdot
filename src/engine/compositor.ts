@@ -16,6 +16,7 @@ import {
 } from './indexedPalette'
 import { extractLayerCanvasView } from './pixelBuffer'
 
+/** Maximum number of drawable layers; layer groups do not count. */
 export const MAX_LAYERS = 100
 export const MAX_EXPORT_DIMENSION = 4000
 export const DEFAULT_TARGET_EXPORT_LONG_EDGE = 2000

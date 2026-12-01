@@ -385,6 +385,12 @@ describe('Stage 2 (feature/webgpu): Real-Time WebGPU Camera Pixel Art Studio, Pa
     expect(captured.height).toBe(32)
     expect(captured.indexedData[0]).toBe(2)
 
+    const largeParams = { ...params, canvasWidth: 512, canvasHeight: 512 }
+    const largeGpuCapture = await proc.captureCurrentIndexedFrame(src, 64, 64, largeParams)
+    expect([canvas.width, canvas.height]).toEqual([512, 512])
+    expect([largeGpuCapture.width, largeGpuCapture.height, largeGpuCapture.indexedData.length])
+      .toEqual([512, 512, 512 * 512])
+
     // Simulate asynchronous GPU Device Loss -> processor recovers automatically!
     harness.fireDeviceLost('Simulated iOS background reset')
     await new Promise((r) => setTimeout(r, 30))
@@ -412,6 +418,10 @@ describe('Stage 2 (feature/webgpu): Real-Time WebGPU Camera Pixel Art Studio, Pa
       params
     )
     expect(fbCapture.indexedData.length).toBe(32 * 32)
+    const largeCpuCapture = await procFallback.captureCurrentIndexedFrame(src, 64, 64, largeParams)
+    expect([fallbackCanvas.width, fallbackCanvas.height]).toEqual([512, 512])
+    expect([largeCpuCapture.width, largeCpuCapture.height, largeCpuCapture.indexedData.length])
+      .toEqual([512, 512, 512 * 512])
     procFallback.dispose()
 
     // Verify Device failure -> honest Canvas 2D fallback

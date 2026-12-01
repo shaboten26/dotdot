@@ -918,6 +918,7 @@ export class CameraPixelArtProcessor {
   private disposed = false
 
   private displayCanvas: HTMLCanvasElement | null = null
+  private fallbackCanvas: HTMLCanvasElement | null = null
   private gpuCanvasCtx: {
     configure: (cfg: {
       device: MinimalGpuDevice
@@ -1001,9 +1002,13 @@ export class CameraPixelArtProcessor {
     this.onStatusChange?.(this.getStatus())
   }
 
-  async initialize(displayCanvas: HTMLCanvasElement): Promise<CameraEngineStatus> {
+  async initialize(
+    displayCanvas: HTMLCanvasElement,
+    fallbackCanvas: HTMLCanvasElement = displayCanvas
+  ): Promise<CameraEngineStatus> {
     this.disposed = false
     this.displayCanvas = displayCanvas
+    this.fallbackCanvas = fallbackCanvas
 
     if (!this.gpuApi || typeof this.gpuApi.requestAdapter !== 'function') {
       this.switchToCanvas2d('WebGPU API unavailable on this browser')
@@ -1123,7 +1128,7 @@ export class CameraPixelArtProcessor {
   private async handleDeviceLost(reason: string): Promise<void> {
     if (this.disposed || !this.displayCanvas) return
     if (this.deviceLostRecoveries <= 2) {
-      const status = await this.initialize(this.displayCanvas)
+      const status = await this.initialize(this.displayCanvas, this.fallbackCanvas ?? this.displayCanvas)
       if (status.backend === 'webgpu') {
         return
       }
@@ -1135,9 +1140,7 @@ export class CameraPixelArtProcessor {
     this.releaseGpuDevice()
     this.backend = 'canvas2d'
     this.fallbackReason = reason
-    if (this.displayCanvas) {
-      this.canvas2dCtx = this.displayCanvas.getContext('2d')
-    }
+    this.canvas2dCtx = this.fallbackCanvas?.getContext('2d') ?? null
     this.emitStatus()
   }
 
@@ -1250,8 +1253,8 @@ export class CameraPixelArtProcessor {
     params: CameraTransformParams
   ): void {
     if (this.disposed || !this.currentPalette) return
-    const dstW = Math.max(1, Math.min(256, Math.round(params.canvasWidth)))
-    const dstH = Math.max(1, Math.min(256, Math.round(params.canvasHeight)))
+    const dstW = Math.max(1, Math.min(MAX_CANVAS_SIZE, Math.round(params.canvasWidth)))
+    const dstH = Math.max(1, Math.min(MAX_CANVAS_SIZE, Math.round(params.canvasHeight)))
 
     if (
       this.backend === 'webgpu' &&
@@ -1305,15 +1308,12 @@ export class CameraPixelArtProcessor {
       previewRgba: cpu.previewRgba,
     }
 
-    if (this.displayCanvas) {
-      if (
-        this.displayCanvas.width !== dstW ||
-        this.displayCanvas.height !== dstH
-      ) {
-        this.displayCanvas.width = dstW
-        this.displayCanvas.height = dstH
+    if (this.fallbackCanvas) {
+      if (this.fallbackCanvas.width !== dstW || this.fallbackCanvas.height !== dstH) {
+        this.fallbackCanvas.width = dstW
+        this.fallbackCanvas.height = dstH
       }
-      const ctx = this.canvas2dCtx ?? this.displayCanvas.getContext('2d')
+      const ctx = this.canvas2dCtx ?? this.fallbackCanvas.getContext('2d')
       this.canvas2dCtx = ctx
       if (ctx) {
         ctx.imageSmoothingEnabled = false
@@ -1471,8 +1471,8 @@ export class CameraPixelArtProcessor {
     if (!this.currentPalette) {
       throw new Error('Palette not initialized')
     }
-    const dstW = Math.max(1, Math.min(256, Math.round(params.canvasWidth)))
-    const dstH = Math.max(1, Math.min(256, Math.round(params.canvasHeight)))
+    const dstW = Math.max(1, Math.min(MAX_CANVAS_SIZE, Math.round(params.canvasWidth)))
+    const dstH = Math.max(1, Math.min(MAX_CANVAS_SIZE, Math.round(params.canvasHeight)))
 
     if (sourceRgba && srcWidth > 0 && srcHeight > 0) {
       this.renderFrameFromRgba(sourceRgba, srcWidth, srcHeight, params)
@@ -1601,6 +1601,7 @@ export class CameraPixelArtProcessor {
     this.sampleCanvas = null
     this.sampleCtx = null
     this.displayCanvas = null
+    this.fallbackCanvas = null
     this.canvas2dCtx = null
     this.lastCpuResult = null
   }

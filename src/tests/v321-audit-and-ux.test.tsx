@@ -1,8 +1,8 @@
-import * as fs from 'node:fs'
-import { beforeEach, describe, expect, it } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { strToU8, zipSync } from 'fflate'
 import { App } from '../App'
+import * as database from '../db/database'
 import {
   APP_VERSION,
   createImportedProject,
@@ -18,7 +18,7 @@ import {
   HistoryManager,
   captureCanvasSnapshot,
 } from '../engine/history'
-import { moveLayerInTreeByDrop } from '../engine/layerGroup'
+import { countRasterLayers, moveLayerInTreeByDrop } from '../engine/layerGroup'
 import { encodeLayersToPsdBytes } from '../engine/psdExport'
 import {
   DOTDOT_MAGIC_BYTES,
@@ -50,11 +50,121 @@ import {
 } from '../engine/aseprite'
 import { translate } from '../i18n/translations'
 import type { LayerMeta, LayerRuntime } from '../types'
+import { exportEnvironmentPackZip, inspectAndValidateEnvPack } from '../db/envPack'
+import { useEditorController } from '../state/useEditorController'
+import { encodeRgbaViaCanvasMime } from '../engine/multiFormatExport'
+
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => { resolve = done })
+  return { promise, resolve }
+}
 
 describe('v3.2.1 UX 5 Improvements & 7-Point Technical Audit Suite', () => {
   beforeEach(async () => {
     await resetAllAppData(db)
     window.history.pushState({}, '', '/')
+  })
+
+  it('allows 100 raster layers alongside groups across editing and archive round trips', async () => {
+    const palette = normalizeProjectPalette({ name: 'Boundary', colors: ['#123456'] })
+    const makeLayer = (id: string, kind: 'layer' | 'group', parentId?: string): LayerRuntime => ({
+      id, name: id, kind, parentId, visible: true, opacity: 100, blendMode: 'normal',
+      clipping: false, offsetX: 0, offsetY: 0, dataWidth: 1, dataHeight: 1, data: new Uint8Array([0]),
+    })
+    const layers = [makeLayer('parent', 'group'), ...Array.from({ length: 99 }, (_, i) =>
+      makeLayer(`raster-${i}`, 'layer', 'parent'))]
+    const project = await createImportedProject({ name: 'Boundary', width: 1, height: 1, layers, palette }, db)
+    const { result, unmount } = renderHook(() => useEditorController({
+      projectId: project.id, historyLimit: 10, soundEnabled: false,
+    }))
+    await waitFor(() => expect(result.current.layers).toHaveLength(100))
+    act(() => expect(result.current.addNewLayer()).toBe(true))
+    act(() => expect(result.current.addNewLayerGroup()).toBe(true))
+    act(() => expect(result.current.addNewLayer()).toBe(false))
+    act(() => expect(result.current.duplicateLayer('parent')).toBe(false))
+    const editedLayers = result.current.layers
+    expect(countRasterLayers(editedLayers)).toBe(100)
+    expect(editedLayers).toHaveLength(102)
+    await act(async () => { await result.current.flushPendingSave() })
+    unmount()
+
+    const bytes = await exportDotdotFileFromDb(project.id, db)
+    expect(inspectDotdotFileBytes(bytes)).toMatchObject({ layerCount: 100, groupCount: 2 })
+    const imported = await importDotdotFileBytes(bytes, undefined, db)
+    expect(countRasterLayers(imported.layers)).toBe(100)
+    expect(imported.layers).toHaveLength(102)
+    const pack = inspectAndValidateEnvPack(await exportEnvironmentPackZip(db))
+    expect(pack.projects.map((entry) => entry.layers.length)).toEqual([102, 102])
+    const aseprite = encodeAsepriteBytes({
+      width: 1, height: 1, palette, paletteColors: palette.colors,
+      layerMetas: [...editedLayers, makeLayer('excess-raster', 'layer')],
+      frames: [{ id: 'f1', durationMs: 100 }], cels: {}, celBuffers: {},
+      fallbackSingleFrameLayers: editedLayers,
+    })
+    const parsed = parseAsepriteBytes(aseprite.bytes)
+    expect(parsed.groupCount).toBe(2)
+    expect(countRasterLayers(parsed.layers)).toBe(100)
+    expect(parsed.warnings).toContainEqual({ code: 'layer-limit-truncated', detail: '101 → 100' })
+  })
+
+  it('waits for an autosave that has already started before exporting', async () => {
+    const { project } = await database.createNewProject({
+      name: 'Autosave', width: 1, height: 1,
+      palette: normalizeProjectPalette({ name: 'Autosave', colors: ['#123456'] }),
+    }, db)
+    const writeStarted = deferred()
+    const releaseWrite = deferred()
+    const realSave = database.saveProjectFull
+    const save = vi.spyOn(database, 'saveProjectFull').mockImplementationOnce(async (...args) => {
+      writeStarted.resolve()
+      await releaseWrite.promise
+      return realSave(...args)
+    })
+    const { result, unmount } = renderHook(() => useEditorController({
+      projectId: project.id, historyLimit: 10, soundEnabled: false,
+    }))
+    try {
+      await waitFor(() => expect(result.current.layers).toHaveLength(1))
+      act(() => expect(result.current.addNewLayer()).toBe(true))
+      await writeStarted.promise
+      let finished = false
+      const flushed = result.current.flushPendingSave().then(() => { finished = true })
+      await Promise.resolve()
+      expect(finished).toBe(false)
+      await act(async () => {
+        releaseWrite.resolve()
+        await flushed
+      })
+      expect(inspectDotdotFileBytes(await exportDotdotFileFromDb(project.id, db)).layerCount).toBe(2)
+    } finally {
+      releaseWrite.resolve()
+      unmount()
+      save.mockRestore()
+    }
+  })
+
+  it('does not recreate an artwork when delayed editor autosave runs after deletion', async () => {
+    const { project, layers } = await database.createNewProject({
+      name: 'Deleted', width: 1, height: 1,
+      palette: normalizeProjectPalette({ name: 'Deleted', colors: ['#123456'] }),
+    }, db)
+    await database.deleteProjectById(project.id, db)
+    await expect(database.saveProjectFull({ project, layers, requireExisting: true }, db))
+      .rejects.toThrow('Project no longer exists')
+    expect(await db.projects.get(project.id)).toBeUndefined()
+  })
+
+  it('rejects a browser PNG fallback instead of labeling it as WebP', async () => {
+    const toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => {
+      callback(new Blob(['png'], { type: 'image/png' }))
+    })
+    try {
+      await expect(encodeRgbaViaCanvasMime(new Uint8Array([0, 0, 0, 255]), 1, 1, 'image/webp'))
+        .rejects.toThrow('image/webp')
+    } finally {
+      toBlob.mockRestore()
+    }
   })
 
   it('UX-1 & UX-2 & UX-5: Drag-into/out-of Layer Groups, "追加" text removal on Layer/Frame buttons, and <PixelSlider /> Animation Tag range', async () => {
@@ -140,6 +250,12 @@ describe('v3.2.1 UX 5 Improvements & 7-Point Technical Audit Suite', () => {
     expect(sliders[0]!.getAttribute('aria-valuenow')).toBe('3')
     fireEvent.keyDown(sliders[0]!, { key: 'ArrowLeft' })
     expect(sliders[0]!.getAttribute('aria-valuenow')).toBe('2')
+
+    // Do not let an unmount-triggered autosave race the next test's database reset.
+    await waitFor(async () => {
+      const project = await db.projects.toCollection().first()
+      expect(project?.tags?.[0]?.fromFrame).toBe(1)
+    })
   }, 15000)
 
   it('UX-3 & UX-4: Dedicated .dotdot export button + Aseprite inside UnifiedExportModal, and Tutorial Step 2 portal glow + Step 3 draw-button spotlight', async () => {
@@ -191,7 +307,7 @@ describe('v3.2.1 UX 5 Improvements & 7-Point Technical Audit Suite', () => {
     expect(aseNotes.textContent).toContain('レイヤーグループ')
   }, 15000)
 
-  it('Audit-1: PSD export emits standard `lsct` for depths 0..4, `lsdk` for depth >= 5, 4-byte padded `luni`, empty/nested groups, and writes binary fixture for external psd-tools verification', () => {
+  it('Audit-1: PSD export emits standard `lsct` for depths 0..4, `lsdk` for depth >= 5, 4-byte padded `luni`, empty/nested groups', () => {
     const pal = normalizeProjectPalette({
       name: 'PSD Audit Pal',
       colors: ['#E63946', '#2A9D8F', '#F4A261', '#457B9D'],
@@ -337,8 +453,6 @@ describe('v3.2.1 UX 5 Improvements & 7-Point Technical Audit Suite', () => {
       palette: pal,
     })
     expect(new TextDecoder('ascii').decode(emptyPsd.subarray(0, 4))).toBe('8BPS')
-
-    fs.writeFileSync('/tmp/audit_v321_complex.psd', psdBytes)
   })
 
   it('Audit-2: .dotdot preserves groups, linked cels, tags, selectedColorIndex, Undo/Redo tag history, AND safely rejects corrupted / future-version files without altering DB', async () => {
@@ -794,11 +908,6 @@ describe('v3.2.1 UX 5 Improvements & 7-Point Technical Audit Suite', () => {
     })
     expect(loadEst.layerCount).toBe(4)
     expect(loadEst.totalGridCells).toBe(4)
-
-    fs.writeFileSync(
-      '/tmp/audit_v321_perf.json',
-      JSON.stringify({ fillMs, compMs, sparsePatchBytes })
-    )
   })
 
   it('Audit-4 & Audit-5: APNG + Motion-PNG MP4 binary outputs, honest WebM/MP4 codec support & UI error banner, and Aseprite edge cases', async () => {
@@ -821,7 +930,8 @@ describe('v3.2.1 UX 5 Improvements & 7-Point Technical Audit Suite', () => {
       scale: 2,
       loop: true,
     })
-    fs.writeFileSync('/tmp/audit_v321_anim.png', apng.bytes)
+
+    expect([...apng.bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
 
     const mp4Opaque1 = new Uint8ClampedArray(6 * 6 * 4).fill(255)
     mp4Opaque1[0] = 220
@@ -839,7 +949,8 @@ describe('v3.2.1 UX 5 Improvements & 7-Point Technical Audit Suite', () => {
       6,
       6
     )
-    fs.writeFileSync('/tmp/audit_v321_motionpng.mp4', mp4FallbackBytes)
+
+    expect(String.fromCharCode(...mp4FallbackBytes.subarray(4, 8))).toBe('ftyp')
 
     // Codec support probe in jsdom (no MediaRecorder): webm=false, mp4=false
     const support = getBrowserVideoExportSupport()

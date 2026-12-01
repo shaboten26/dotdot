@@ -26,7 +26,7 @@ import {
   normalizeAnimationTags,
   projectFrameLayers,
 } from '../engine/animation'
-import { isGroupLayer, normalizeLayerTreeOrder } from '../engine/layerGroup'
+import { countRasterLayers, isGroupLayer, normalizeLayerTreeOrder } from '../engine/layerGroup'
 import { generateId } from '../utils/id'
 
 export const SINGLE_ARTWORK_BUNDLE_FORMAT = 'dotdot-single-artwork-bundle'
@@ -70,26 +70,24 @@ export async function exportSingleProjectBundleBytes(
   height: number
   frameCount: number
 }> {
-  const existingProject = await targetDb.projects.get(projectId)
-  if (!existingProject) {
-    throw new Error(`Project not found: ${projectId}`)
-  }
-
-  let proj = existingProject
-  let projLayers = await targetDb.layerPixels
-    .where('projectId')
-    .equals(projectId)
-    .toArray()
-  let projCels = await targetDb.celBuffers
-    .where('projectId')
-    .equals(projectId)
-    .toArray()
-  let hist: ProjectHistoryRecord = (await targetDb.histories.get(projectId)) ?? {
-    projectId,
-    undoStack: [],
-    redoStack: [],
-    updatedAt: proj.updatedAt,
-  }
+  const snapshot = await targetDb.transaction(
+    'r',
+    [targetDb.projects, targetDb.layerPixels, targetDb.celBuffers, targetDb.histories],
+    async () => {
+      const proj = await targetDb.projects.get(projectId)
+      if (!proj) throw new Error(`Project not found: ${projectId}`)
+      const projLayers = await targetDb.layerPixels.where('projectId').equals(projectId).toArray()
+      const projCels = await targetDb.celBuffers.where('projectId').equals(projectId).toArray()
+      const hist: ProjectHistoryRecord = (await targetDb.histories.get(projectId)) ?? {
+        projectId,
+        undoStack: [],
+        redoStack: [],
+        updatedAt: proj.updatedAt,
+      }
+      return { proj, projLayers, projCels, hist }
+    }
+  )
+  let { proj, projLayers, projCels, hist } = snapshot
 
   if (!isProjectAlreadyIndexed(proj, projLayers, projCels)) {
     const converted = convertLegacyProjectDataToIndexed({
@@ -268,7 +266,7 @@ export async function importSingleProjectBundleBytes(
     parsedProj.height > MAX_CANVAS_SIZE ||
     !Array.isArray(parsedProj.layers) ||
     parsedProj.layers.length < 1 ||
-    parsedProj.layers.length > MAX_LAYERS
+    countRasterLayers(parsedProj.layers) > MAX_LAYERS
   ) {
     throw new Error('INVALID_BUNDLE: Invalid project dimensions or layers')
   }

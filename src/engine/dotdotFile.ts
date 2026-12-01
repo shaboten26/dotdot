@@ -30,7 +30,7 @@ import {
   normalizeAnimationTags,
   projectFrameLayers,
 } from './animation'
-import { isGroupLayer, normalizeLayerTreeOrder } from './layerGroup'
+import { countRasterLayers, isGroupLayer, normalizeLayerTreeOrder } from './layerGroup'
 import { generateId } from '../utils/id'
 
 /**
@@ -364,7 +364,7 @@ export function inspectDotdotFileBytes(
     parsedProj.height < 1 ||
     !Array.isArray(parsedProj.layers) ||
     parsedProj.layers.length < 1 ||
-    parsedProj.layers.length > MAX_LAYERS
+    countRasterLayers(parsedProj.layers) > MAX_LAYERS
   ) {
     throw new Error('INVALID_DOTDOT_FILE: Invalid project structure')
   }

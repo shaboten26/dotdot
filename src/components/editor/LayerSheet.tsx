@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import type { BlendMode, LayerRuntime, ProjectPalette } from '../../types'
 import { MAX_LAYERS } from '../../engine/compositor'
 import {
+  countRasterLayers,
   getDescendantLayerIds,
   getLayerDepth,
   isGroupLayer,
@@ -136,10 +137,11 @@ export function LayerPanelContent({
     (l) => !isLayerHiddenByCollapsedGroup(l.id, layers)
   )
   const displayIds = displayLayers.map((l) => l.id)
-  const atMaxLayers = layers.length >= MAX_LAYERS
+  const rasterLayerCount = countRasterLayers(layers)
+  const atMaxLayers = rasterLayerCount >= MAX_LAYERS
   const selectedSet = new Set(selectedLayerIds)
-  const checkedCount = allDisplayLayers.filter((l) => selectedSet.has(l.id)).length
-  const rasterLayerCount = layers.filter((l) => !isGroupLayer(l)).length
+  const checkedLayers = layers.filter((l) => selectedSet.has(l.id))
+  const checkedCount = checkedLayers.length
 
   const [menuLayerId, setMenuLayerId] = useState<string | null>(null)
   const [batchMenuOpen, setBatchMenuOpen] = useState(false)
@@ -257,14 +259,13 @@ export function LayerPanelContent({
           >
             <PixelIcon name="plus" size={14} />
             <span>
-              {t('addLayer')} ({layers.length}/{MAX_LAYERS})
+              {t('addLayer')} ({rasterLayerCount}/{MAX_LAYERS})
             </span>
           </button>
 
           {onAddLayerGroup && (
             <button
               type="button"
-              disabled={atMaxLayers}
               onClick={onAddLayerGroup}
               className="pixel-btn min-h-[38px] px-2.5 text-xs font-bold flex items-center gap-1.5"
               data-testid="add-layer-group-btn"
@@ -357,7 +358,7 @@ export function LayerPanelContent({
               >
                 <button
                   type="button"
-                  disabled={layers.length + checkedCount > MAX_LAYERS}
+                  disabled={rasterLayerCount + countRasterLayers(checkedLayers) > MAX_LAYERS}
                   onClick={() => {
                     setBatchMenuOpen(false)
                     onDuplicateSelectedLayers()
@@ -423,6 +424,9 @@ export function LayerPanelContent({
             const isSelected = layer.id === activeLayerId
             const isChecked = selectedSet.has(layer.id)
             const isGroup = isGroupLayer(layer)
+            const descendants = isGroup && menuLayerId === layer.id
+              ? new Set(getDescendantLayerIds(layer.id, layers))
+              : null
             const depth = getLayerDepth(layer.id, layers)
             const bottomUpIdx = layers.findIndex((l) => l.id === layer.id)
             const hasLowerSiblingInSameScope = layers
@@ -857,7 +861,9 @@ export function LayerPanelContent({
 
                           <button
                             type="button"
-                            disabled={atMaxLayers}
+                            disabled={rasterLayerCount + (isGroup
+                              ? countRasterLayers(layers.filter((l) => descendants?.has(l.id)))
+                              : 1) > MAX_LAYERS}
                             onClick={() => {
                               onDuplicateLayer(layer.id)
                               setMenuLayerId(null)
@@ -1016,7 +1022,7 @@ export function LayerSheet({ open, onClose, ...rest }: LayerSheetProps) {
   return (
     <Modal
       open={open}
-      title={`${t('layersTitle')} (${rest.layers.length}/${MAX_LAYERS})`}
+      title={`${t('layersTitle')} (${countRasterLayers(rest.layers)}/${MAX_LAYERS})`}
       onClose={onClose}
       maxWidthClass="max-w-lg"
     >

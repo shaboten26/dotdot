@@ -375,16 +375,14 @@ export async function encodeRgbaViaCanvasMime(
             resolve(null)
           }
         })
-        if (blob && blob.size > 0) {
+        if (blob && blob.size > 0 && blob.type === mimeType) {
           return blob
         }
       }
     }
   }
 
-  // Safe lossless PNG blob fallback in headless JSDOM test environments where canvas.toBlob is unimplemented
-  const pngFallback = encodeRgbaToPng(workingRgba, width, height)
-  return new Blob([pngFallback.slice().buffer], { type: mimeType })
+  throw new Error(`This browser could not encode ${mimeType}. Please choose another format.`)
 }
 
 /**

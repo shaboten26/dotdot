@@ -96,6 +96,7 @@ export function CameraCaptureModal({
   )
 
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const fallbackCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const processorRef = useRef<CameraPixelArtProcessor | null>(null)
@@ -413,7 +414,7 @@ export function CameraCaptureModal({
             onStatusChange: (st) => setEngineStatus(st),
           })
           processorRef.current = proc
-          const st = await proc.initialize(displayCanvasRef.current)
+          const st = await proc.initialize(displayCanvasRef.current, fallbackCanvasRef.current ?? undefined)
           setEngineStatus(st)
           proc.setPalette(effectivePalette)
         } else if (processorRef.current) {
@@ -596,25 +597,29 @@ export function CameraCaptureModal({
           className="relative w-full h-[56dvh] sm:h-[62dvh] min-h-[300px] max-h-[600px] border-2 border-[var(--border-pixel)] bg-[var(--canvas-well)] p-2 flex items-center justify-center overflow-hidden"
           data-testid="camera-preview-stage"
         >
-          <canvas
-            ref={displayCanvasRef}
-            width={transformParams.canvasWidth}
-            height={transformParams.canvasHeight}
-            className="max-w-full max-h-full object-contain pixelated border border-[var(--border-subtle)]"
-            style={{
-              imageRendering: 'pixelated',
-              aspectRatio: `${transformParams.canvasWidth} / ${transformParams.canvasHeight}`,
-              width:
-                transformParams.canvasWidth >= transformParams.canvasHeight
-                  ? '100%'
-                  : 'auto',
-              height:
-                transformParams.canvasHeight > transformParams.canvasWidth
-                  ? '100%'
-                  : 'auto',
-            }}
-            data-testid="camera-preview-canvas"
-          />
+          {(['webgpu', 'canvas2d'] as const).map((backend) => (
+            <canvas
+              key={backend}
+              ref={backend === 'webgpu' ? displayCanvasRef : fallbackCanvasRef}
+              hidden={backend !== (engineStatus?.backend ?? 'webgpu')}
+              width={transformParams.canvasWidth}
+              height={transformParams.canvasHeight}
+              className="max-w-full max-h-full object-contain pixelated border border-[var(--border-subtle)]"
+              style={{
+                imageRendering: 'pixelated',
+                aspectRatio: `${transformParams.canvasWidth} / ${transformParams.canvasHeight}`,
+                width:
+                  transformParams.canvasWidth >= transformParams.canvasHeight
+                    ? '100%'
+                    : 'auto',
+                height:
+                  transformParams.canvasHeight > transformParams.canvasWidth
+                    ? '100%'
+                    : 'auto',
+              }}
+              data-testid={backend === (engineStatus?.backend ?? 'webgpu') ? 'camera-preview-canvas' : undefined}
+            />
+          ))}
 
           {/* Top Status Pills (Size / Palette / Honest Backend Badge) */}
           <div className="absolute inset-x-2 top-2 z-10 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">

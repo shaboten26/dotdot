@@ -98,6 +98,7 @@ import {
   mergeTwoLayers,
 } from '../engine/compositor'
 import {
+  countRasterLayers,
   getDescendantLayerIds,
   isGroupLayer,
   isLayerEffectivelyLocked,
@@ -501,6 +502,8 @@ export function useEditorController(options: UseEditorOptions) {
   const historyRef = useRef<HistoryManager>(new HistoryManager(historyLimit))
   const saveTimerRef = useRef<number | null>(null)
   const pendingSaveFnRef = useRef<(() => Promise<void>) | null>(null)
+  const latestSaveRef = useRef<Promise<void>>(Promise.resolve())
+  const saveRevisionRef = useRef(0)
   const commitPaletteSessionUnmountRef = useRef<(() => void) | null>(null)
   const mountedRef = useRef<boolean>(true)
   useEffect(() => {
@@ -515,7 +518,7 @@ export function useEditorController(options: UseEditorOptions) {
       if (pendingSaveFnRef.current) {
         const flush = pendingSaveFnRef.current
         pendingSaveFnRef.current = null
-        void flush()
+        void flush().catch(() => {})
       }
     }
   }, [])
@@ -733,11 +736,13 @@ export function useEditorController(options: UseEditorOptions) {
       const layersSnapshot = [...nextLayers]
       const historySnapshot = historyRef.current.serialize()
 
-      const executeSave = async () => {
+      const revision = ++saveRevisionRef.current
+      const writeSnapshot = async () => {
         try {
           const res = await saveProjectFull(
             {
               project: projToSave,
+              requireExisting: true,
               layers: layersSnapshot,
               timeline: tlToSave,
               history: historySnapshot,
@@ -745,27 +750,35 @@ export function useEditorController(options: UseEditorOptions) {
             db
           )
           if (mountedRef.current) {
-            setProject(projToSave)
-            setSaving(false)
+            if (revision === saveRevisionRef.current) {
+              setProject((current) => current?.id === projToSave.id ? projToSave : current)
+              setSaving(false)
+            }
             if (res.quotaTrimmed) {
               onQuotaTrimmed?.()
             }
           }
           onSaved?.()
-        } catch {
+        } catch (error) {
           if (mountedRef.current) {
-            setSaving(false)
+            if (revision === saveRevisionRef.current) setSaving(false)
             onSaveError?.()
           }
+          throw error
         }
       }
 
+      const executeSave = () => {
+        const save = latestSaveRef.current.catch(() => {}).then(writeSnapshot)
+        latestSaveRef.current = save
+        return save
+      }
       pendingSaveFnRef.current = executeSave
       setSaving(true)
       saveTimerRef.current = window.setTimeout(() => {
         saveTimerRef.current = null
         pendingSaveFnRef.current = null
-        void executeSave()
+        void executeSave().catch(() => {})
       }, 120)
     },
     [onQuotaTrimmed, onSaveError, onSaved]
@@ -780,6 +793,8 @@ export function useEditorController(options: UseEditorOptions) {
       const fn = pendingSaveFnRef.current
       pendingSaveFnRef.current = null
       await fn()
+    } else {
+      await latestSaveRef.current
     }
   }, [])
 
@@ -3320,8 +3335,9 @@ export function useEditorController(options: UseEditorOptions) {
   )
 
   const addNewLayer = useCallback((): boolean => {
-    if (layers.length >= MAX_LAYERS) return false
     return executeStructuralChange('Add Layer', (curr, currActive, w, h) => {
+      const rasterCount = countRasterLayers(curr)
+      if (rasterCount >= MAX_LAYERS) return null
       const newId = generateId('layer')
       const activeObj = curr.find((l) => l.id === currActive)
       const inheritedParentId = activeObj
@@ -3329,7 +3345,6 @@ export function useEditorController(options: UseEditorOptions) {
           ? activeObj.id
           : activeObj.parentId ?? null
         : null
-      const rasterCount = curr.filter((l) => !isGroupLayer(l)).length
       const newLayer: LayerRuntime = {
         id: newId,
         name: `Layer ${rasterCount + 1}`,
@@ -3351,11 +3366,10 @@ export function useEditorController(options: UseEditorOptions) {
       const next = [...curr.slice(0, insertAt), newLayer, ...curr.slice(insertAt)]
       return { width: w, height: h, layers: next, activeLayerId: newId }
     })
-  }, [layers.length, executeStructuralChange])
+  }, [executeStructuralChange])
 
   const addNewLayerGroup = useCallback(
     (name?: string): boolean => {
-      if (layers.length >= MAX_LAYERS) return false
       return executeStructuralChange('Add Layer Group', (curr, currActive, w, h) => {
         const groupId = generateId('group')
         const activeObj = curr.find((l) => l.id === currActive)
@@ -3384,7 +3398,7 @@ export function useEditorController(options: UseEditorOptions) {
         return { width: w, height: h, layers: next, activeLayerId: currActive }
       })
     },
-    [layers.length, executeStructuralChange]
+    [executeStructuralChange]
   )
 
   const toggleGroupCollapsed = useCallback((groupId: string) => {
@@ -3472,7 +3486,6 @@ export function useEditorController(options: UseEditorOptions) {
 
   const duplicateLayer = useCallback(
     (layerId: string): boolean => {
-      if (layers.length >= MAX_LAYERS) return false
       return executeStructuralChange(
         'Duplicate Layer',
         (curr, currActive, w, h, curTl) => {
@@ -3484,7 +3497,7 @@ export function useEditorController(options: UseEditorOptions) {
             const descIds = getDescendantLayerIds(src.id, curr)
             const subtreeSet = new Set<string>([src.id, ...descIds])
             const subtreeNodes = curr.filter((l) => subtreeSet.has(l.id))
-            if (curr.length + subtreeNodes.length > MAX_LAYERS) return null
+            if (countRasterLayers(curr) + countRasterLayers(subtreeNodes) > MAX_LAYERS) return null
 
             const idRemap = new Map<string, string>()
             for (const n of subtreeNodes) {
@@ -3562,6 +3575,7 @@ export function useEditorController(options: UseEditorOptions) {
             }
           }
 
+          if (countRasterLayers(curr) >= MAX_LAYERS) return null
           const newId = generateId('layer')
           const copy: LayerRuntime = {
             ...src,
@@ -3614,7 +3628,7 @@ export function useEditorController(options: UseEditorOptions) {
         }
       )
     },
-    [layers.length, executeStructuralChange]
+    [executeStructuralChange]
   )
 
   const deleteLayer = useCallback(
@@ -3793,13 +3807,13 @@ export function useEditorController(options: UseEditorOptions) {
   const duplicateSelectedLayers = useCallback((): boolean => {
     if (selectedLayerIds.length === 0) return false
     const selectedSet = new Set(selectedLayerIds)
-    const countToAdd = layers.filter((l) => selectedSet.has(l.id)).length
-    if (countToAdd === 0 || layers.length + countToAdd > MAX_LAYERS) return false
 
     const newIds: string[] = []
     const ok = executeStructuralChange(
       'Duplicate Selected Layers',
       (curr, currActive, w, h) => {
+        const selected = curr.filter((l) => selectedSet.has(l.id))
+        if (!selected.length || countRasterLayers(curr) + countRasterLayers(selected) > MAX_LAYERS) return null
         const next: LayerRuntime[] = []
         for (const l of curr) {
           next.push(l)
@@ -3821,7 +3835,7 @@ export function useEditorController(options: UseEditorOptions) {
       setSelectedLayerIds(newIds)
     }
     return ok
-  }, [selectedLayerIds, layers, executeStructuralChange])
+  }, [selectedLayerIds, executeStructuralChange])
 
   const mergeSelectedLayers = useCallback((): boolean => {
     if (selectedLayerIds.length < 2) return false
@@ -4805,14 +4819,14 @@ export function useEditorController(options: UseEditorOptions) {
       height: number
       data: Uint8Array | Uint8ClampedArray
     }): boolean => {
-      if (!project || layers.length >= MAX_LAYERS) return false
+      if (!project) return false
       const imgW = Math.max(1, Math.round(params.width))
       const imgH = Math.max(1, Math.round(params.height))
 
       return executeStructuralChange(
         'Import Image Layer',
         (curr, currActive, w, h, curTl, curPal) => {
-          if (curr.length >= MAX_LAYERS) return null
+          if (countRasterLayers(curr) >= MAX_LAYERS) return null
 
           let indexedLayerData: Uint8Array
           let nextPalette = normalizeProjectPalette(curPal)
@@ -4917,7 +4931,7 @@ export function useEditorController(options: UseEditorOptions) {
         }
       )
     },
-    [project, layers.length, executeStructuralChange]
+    [project, executeStructuralChange]
   )
 
   const renameProject = useCallback(

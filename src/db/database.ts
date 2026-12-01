@@ -1368,6 +1368,8 @@ export async function loadProjectFull(
 
 export interface SaveProjectPayload {
   project: ProjectRecord
+  /** Prevent a stale editor from recreating a deleted or reset artwork. */
+  requireExisting?: boolean
   layers: readonly LayerRuntime[]
   timeline?: {
     frames: readonly FrameMeta[]
@@ -1556,6 +1558,9 @@ export async function saveProjectFull(
         targetDb.histories,
       ],
       async () => {
+        if (payload.requireExisting && !(await targetDb.projects.get(project.id))) {
+          throw new Error(`Project no longer exists: ${project.id}`)
+        }
         await targetDb.projects.put(updatedProject)
 
         const existingRows = await targetDb.layerPixels

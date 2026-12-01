@@ -25,6 +25,7 @@ import {
   normalizeAnimationTags,
 } from './animation'
 import {
+  countRasterLayers,
   getLayerDepth,
   isGroupLayer,
   normalizeLayerTreeOrder,
@@ -687,7 +688,7 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
 
   // Reconstruct hierarchical Layer Groups (`layerType === 1`, `childLevel`) + Raster Layers (`layerType === 0`)!
   const groupIdStack: string[] = []
-  const parsedNodeEntries: Array<{
+  let parsedNodeEntries: Array<{
     aseIndex: number
     meta: LayerMeta
   }> = []
@@ -771,32 +772,19 @@ export function parseAsepriteBytes(rawBytes: Uint8Array): ParsedAsepriteDocument
     })
   }
 
-  if (parsedNodeEntries.length > MAX_LAYERS) {
+  const rasterCount = countRasterLayers(parsedNodeEntries.map(({ meta }) => meta))
+  if (rasterCount > MAX_LAYERS) {
     warnings.push({
       code: 'layer-limit-truncated',
-      detail: `${parsedNodeEntries.length} → ${MAX_LAYERS}`,
+      detail: `${rasterCount} → ${MAX_LAYERS}`,
     })
-    parsedNodeEntries.length = MAX_LAYERS
-    if (!parsedNodeEntries.some((e) => e.meta.kind !== 'group')) {
-      parsedNodeEntries[parsedNodeEntries.length - 1] = {
-        aseIndex: 0,
-        meta: {
-          id: 'layer-1',
-          name: 'Layer 1',
-          kind: 'layer',
-          parentId: null,
-          visible: true,
-          locked: false,
-          opacity: 100,
-          blendMode: 'normal',
-          clipping: false,
-          offsetX: 0,
-          offsetY: 0,
-          dataWidth: Math.min(MAX_CANVAS_SIZE, width),
-          dataHeight: Math.min(MAX_CANVAS_SIZE, height),
-        },
-      }
-    }
+    let remaining = MAX_LAYERS
+    parsedNodeEntries = parsedNodeEntries.filter(({ meta }) => {
+      if (isGroupLayer(meta)) return true
+      if (remaining === 0) return false
+      remaining--
+      return true
+    })
   }
 
   const imageLayerEntries = parsedNodeEntries.filter(
