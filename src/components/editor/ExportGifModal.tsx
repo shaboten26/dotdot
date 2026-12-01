@@ -501,8 +501,8 @@ export function ExportGifModal({
             className="min-h-[46px] px-3 pixel-btn pixel-btn-active text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5"
             data-testid="download-gif-btn"
           >
-            <PixelIcon name="download" size={16} />
-            <span>{t('downloadGifBtn')}</span>
+            <PixelIcon name={encoding ? 'clock' : 'download'} size={16} />
+            <span>{encoding ? t('exportingStatusLabel') : t('downloadGifBtn')}</span>
           </button>
 
           <button
@@ -512,8 +512,8 @@ export function ExportGifModal({
             className="min-h-[46px] px-3 pixel-btn pixel-btn-teal text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5"
             data-testid="share-gif-btn"
           >
-            <PixelIcon name="share" size={16} />
-            <span>{t('shareGifBtn')}</span>
+            <PixelIcon name={encoding ? 'clock' : 'share'} size={16} />
+            <span>{encoding ? t('exportingStatusLabel') : t('shareGifBtn')}</span>
           </button>
         </div>
       </div>

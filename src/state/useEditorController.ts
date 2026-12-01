@@ -73,16 +73,20 @@ import {
   canvasMaskToWorldSelection,
   cloneSelectionMask,
   cloneWorldSelectionMask,
+  computeTransformedSelectionContent,
   copyWorldSelectionFromLayer,
   cutWorldSelectionFromLayer,
+  extractSelectedDrawnContentFromLayer,
   extractWorldSelectionFromLayer,
   flipWorldSelectionOnLayer,
   hasAnySelectedPixel,
   hasAnySelectedWorldPixel,
+  hasSelectedDrawnPixelsOnLayer,
   invertSelectionMask,
   mergeWorldSelectionMasks,
   moveWorldSelectionOnLayer,
   projectWorldSelectionToCanvasMask,
+  scaleWorldSelectionOnLayer,
   selectSameColor,
   selectWorldEllipseMask,
   selectWorldRectangleMask,
@@ -457,6 +461,7 @@ export function useEditorController(options: UseEditorOptions) {
   const [stepPhase, setStepPhase] = useState<MultiStepPhase>({ kind: 'idle' })
   const [floatingShape, setFloatingShape] = useState<FloatingShapeState | null>(null)
   const [moveSession, setMoveSession] = useState<ActiveMoveSession | null>(null)
+  const [popoverPreviewScalePct, setPopoverPreviewScalePct] = useState<number>(100)
   const [symmetryMode, setSymmetryMode] = useState<SymmetryMode>(defaultSymmetryMode)
   const [tilePreviewGrid, setTilePreviewGrid] =
     useState<TilePreviewGrid>(defaultTilePreviewGrid)
@@ -802,20 +807,93 @@ export function useEditorController(options: UseEditorOptions) {
     return hasAnySelectedPixel(selectionMask) ? selectionMask : null
   }, [project, effectiveWorldSelection, selectionMask])
 
+  const hasSelectedDrawnPixels = useMemo((): boolean => {
+    if (!activeLayer || isGroupLayer(activeLayer)) return false
+    return hasSelectedDrawnPixelsOnLayer(activeLayer, effectiveWorldSelection)
+  }, [activeLayer, effectiveWorldSelection])
+
+  // Reset popover scale preview whenever active selection or tool changes
+  useEffect(() => {
+    setPopoverPreviewScalePct(100)
+  }, [effectiveWorldSelection, tool, activeLayerId])
+
+  const hasActiveMoveContentTransform = useCallback(
+    (sess: ActiveMoveSession | null): boolean => {
+      if (!sess || sess.mode !== 'selection' || !sess.hasDrawnPixels || !sess.contentBuffer) {
+        return false
+      }
+      return (
+        (sess.scalePercent ?? 100) !== 100 ||
+        (sess.targetWidth !== null && sess.targetWidth !== undefined) ||
+        (sess.targetHeight !== null && sess.targetHeight !== undefined) ||
+        Boolean(sess.flipH) ||
+        Boolean(sess.flipV) ||
+        ((sess.quarterTurns ?? 0) % 4) !== 0
+      )
+    },
+    []
+  )
+
   const displayWorldSelection = useMemo((): WorldSelectionMask | null => {
     if (
       moveSession &&
       moveSession.mode === 'selection' &&
       moveSession.initialWorldSelection
     ) {
+      if (hasActiveMoveContentTransform(moveSession) && moveSession.contentBuffer) {
+        return computeTransformedSelectionContent({
+          contentBuffer: moveSession.contentBuffer,
+          contentOriginX: moveSession.contentOriginX ?? moveSession.extractedOriginX,
+          contentOriginY: moveSession.contentOriginY ?? moveSession.extractedOriginY,
+          contentWidth: moveSession.contentWidth ?? moveSession.extractedWidth,
+          contentHeight: moveSession.contentHeight ?? moveSession.extractedHeight,
+          scaleFactor: (moveSession.scalePercent ?? 100) / 100,
+          targetWidth: moveSession.targetWidth ?? null,
+          targetHeight: moveSession.targetHeight ?? null,
+          anchorOriginX: moveSession.anchorOriginX ?? null,
+          anchorOriginY: moveSession.anchorOriginY ?? null,
+          dx: moveSession.dx,
+          dy: moveSession.dy,
+          flipH: Boolean(moveSession.flipH),
+          flipV: Boolean(moveSession.flipV),
+          quarterTurns: moveSession.quarterTurns ?? 0,
+        }).nextWorldSelection
+      }
       return shiftWorldSelectionMask(
         moveSession.initialWorldSelection,
         moveSession.dx,
         moveSession.dy
       )
     }
+    if (
+      popoverPreviewScalePct !== 100 &&
+      activeLayer &&
+      !isGroupLayer(activeLayer) &&
+      effectiveWorldSelection
+    ) {
+      const extracted = extractSelectedDrawnContentFromLayer(
+        activeLayer,
+        effectiveWorldSelection
+      )
+      if (extracted.hasDrawnPixels) {
+        return computeTransformedSelectionContent({
+          contentBuffer: extracted.contentBuffer,
+          contentOriginX: extracted.contentOriginX,
+          contentOriginY: extracted.contentOriginY,
+          contentWidth: extracted.contentWidth,
+          contentHeight: extracted.contentHeight,
+          scaleFactor: popoverPreviewScalePct / 100,
+        }).nextWorldSelection
+      }
+    }
     return effectiveWorldSelection
-  }, [moveSession, effectiveWorldSelection])
+  }, [
+    moveSession,
+    hasActiveMoveContentTransform,
+    popoverPreviewScalePct,
+    activeLayer,
+    effectiveWorldSelection,
+  ])
 
   const displaySelectionMask = useMemo((): Uint8Array | null => {
     if (!project) return effectiveSelectionMask
@@ -1046,55 +1124,94 @@ export function useEditorController(options: UseEditorOptions) {
     setFloatingShape(null)
   }, [])
 
-  const startSelectionMove = useCallback((): boolean => {
-    if (
-      !project ||
-      !activeLayer ||
-      activeLayerIsGroup ||
-      activeLayerEffectivelyLocked ||
-      !effectiveWorldSelection
-    ) {
-      return false
-    }
-    const { extractedBuffer, clearedLayer } = extractWorldSelectionFromLayer(
-      activeLayer,
-      effectiveWorldSelection
-    )
+  const startSelectionMove = useCallback(
+    (opts?: { enableHandleResize?: boolean }): boolean => {
+      if (
+        !project ||
+        !activeLayer ||
+        activeLayerIsGroup ||
+        activeLayerEffectivelyLocked ||
+        !effectiveWorldSelection
+      ) {
+        return false
+      }
+      const { extractedBuffer, clearedLayer } = extractWorldSelectionFromLayer(
+        activeLayer,
+        effectiveWorldSelection
+      )
+      const drawn = extractSelectedDrawnContentFromLayer(
+        activeLayer,
+        effectiveWorldSelection
+      )
 
-    setStepPhase({ kind: 'idle' })
-    setFloatingShape(null)
-    setMoveSession({
-      mode: 'selection',
-      layerId: activeLayer.id,
-      layerIds: [activeLayer.id],
-      initialLayerOffsets: {
-        [activeLayer.id]: {
-          offsetX: activeLayer.offsetX,
-          offsetY: activeLayer.offsetY,
+      setPopoverPreviewScalePct(100)
+      setStepPhase({ kind: 'idle' })
+      setFloatingShape(null)
+      setMoveSession({
+        mode: 'selection',
+        layerId: activeLayer.id,
+        layerIds: [activeLayer.id],
+        initialLayerOffsets: {
+          [activeLayer.id]: {
+            offsetX: activeLayer.offsetX,
+            offsetY: activeLayer.offsetY,
+          },
         },
-      },
-      dx: 0,
-      dy: 0,
-      initialMask: cloneSelectionMask(
-        projectWorldSelectionToCanvasMask(
-          effectiveWorldSelection,
-          project.width,
-          project.height
-        )
-      ),
-      initialWorldSelection: cloneWorldSelectionMask(effectiveWorldSelection),
-      clearedLayer,
-      extractedBuffer,
-      extractedWidth: effectiveWorldSelection.width,
-      extractedHeight: effectiveWorldSelection.height,
-      extractedOriginX: effectiveWorldSelection.originX,
-      extractedOriginY: effectiveWorldSelection.originY,
-      initialLayerOffsetX: activeLayer.offsetX,
-      initialLayerOffsetY: activeLayer.offsetY,
-    })
-    playUiTick('step', soundEnabled)
-    return true
-  }, [project, activeLayer, effectiveWorldSelection, soundEnabled])
+        dx: 0,
+        dy: 0,
+        scalePercent: 100,
+        hasDrawnPixels: drawn.hasDrawnPixels,
+        contentBuffer: drawn.hasDrawnPixels ? drawn.contentBuffer : null,
+        contentWidth: drawn.hasDrawnPixels
+          ? drawn.contentWidth
+          : effectiveWorldSelection.width,
+        contentHeight: drawn.hasDrawnPixels
+          ? drawn.contentHeight
+          : effectiveWorldSelection.height,
+        contentOriginX: drawn.hasDrawnPixels
+          ? drawn.contentOriginX
+          : effectiveWorldSelection.originX,
+        contentOriginY: drawn.hasDrawnPixels
+          ? drawn.contentOriginY
+          : effectiveWorldSelection.originY,
+        targetWidth: null,
+        targetHeight: null,
+        anchorOriginX: null,
+        anchorOriginY: null,
+        flipH: false,
+        flipV: false,
+        quarterTurns: 0,
+        handleResizeEnabled: Boolean(opts?.enableHandleResize),
+        aspectLock: true,
+        initialMask: cloneSelectionMask(
+          projectWorldSelectionToCanvasMask(
+            effectiveWorldSelection,
+            project.width,
+            project.height
+          )
+        ),
+        initialWorldSelection: cloneWorldSelectionMask(effectiveWorldSelection),
+        clearedLayer,
+        extractedBuffer,
+        extractedWidth: effectiveWorldSelection.width,
+        extractedHeight: effectiveWorldSelection.height,
+        extractedOriginX: effectiveWorldSelection.originX,
+        extractedOriginY: effectiveWorldSelection.originY,
+        initialLayerOffsetX: activeLayer.offsetX,
+        initialLayerOffsetY: activeLayer.offsetY,
+      })
+      playUiTick('step', soundEnabled)
+      return true
+    },
+    [
+      project,
+      activeLayer,
+      activeLayerIsGroup,
+      activeLayerEffectivelyLocked,
+      effectiveWorldSelection,
+      soundEnabled,
+    ]
+  )
 
   const startLayerMove = useCallback(
     (targetLayerId?: string): boolean => {
@@ -1249,13 +1366,121 @@ export function useEditorController(options: UseEditorOptions) {
     )
   }, [])
 
+  const updateActiveSelectionScale = useCallback((nextScalePercent: number) => {
+    const clamped = Math.max(25, Math.min(400, Math.round(nextScalePercent)))
+    setMoveSession((prev) =>
+      prev && prev.mode === 'selection' && prev.hasDrawnPixels
+        ? {
+            ...prev,
+            scalePercent: clamped,
+            targetWidth: null,
+            targetHeight: null,
+            anchorOriginX: null,
+            anchorOriginY: null,
+          }
+        : prev
+    )
+  }, [])
+
+  const resizeActiveSelectionByCorner = useCallback(
+    (params: {
+      targetWidth: number
+      targetHeight: number
+      anchorOriginX: number
+      anchorOriginY: number
+    }) => {
+      setMoveSession((prev) => {
+        if (!prev || prev.mode !== 'selection' || !prev.hasDrawnPixels) return prev
+        const cw = Math.max(1, prev.contentWidth ?? 1)
+        const ch = Math.max(1, prev.contentHeight ?? 1)
+        const turns = (((prev.quarterTurns ?? 0) % 4) + 4) % 4
+        const baseW = turns % 2 === 1 ? ch : cw
+        const tw = Math.max(1, Math.min(2048, Math.round(params.targetWidth)))
+        const th = Math.max(1, Math.min(2048, Math.round(params.targetHeight)))
+        const approxPct = Math.max(
+          25,
+          Math.min(400, Math.round((tw / baseW) * 100))
+        )
+        return {
+          ...prev,
+          scalePercent: approxPct,
+          targetWidth: tw,
+          targetHeight: th,
+          anchorOriginX: Math.round(params.anchorOriginX) - prev.dx,
+          anchorOriginY: Math.round(params.anchorOriginY) - prev.dy,
+        }
+      })
+    },
+    []
+  )
+
+  const flipActiveSelectionTransform = useCallback(
+    (dir: 'horizontal' | 'vertical') => {
+      setMoveSession((prev) => {
+        if (!prev || prev.mode !== 'selection' || !prev.hasDrawnPixels) return prev
+        return dir === 'horizontal'
+          ? { ...prev, flipH: !prev.flipH }
+          : { ...prev, flipV: !prev.flipV }
+      })
+    },
+    []
+  )
+
+  const rotateActiveSelectionTransform = useCallback(
+    (deltaQuarterTurns: -1 | 1) => {
+      setMoveSession((prev) => {
+        if (!prev || prev.mode !== 'selection' || !prev.hasDrawnPixels) return prev
+        const nextTurns = (((prev.quarterTurns ?? 0) + deltaQuarterTurns) % 4 + 4) % 4
+        return {
+          ...prev,
+          quarterTurns: nextTurns,
+          targetWidth:
+            prev.targetHeight !== null && prev.targetHeight !== undefined
+              ? prev.targetHeight
+              : null,
+          targetHeight:
+            prev.targetWidth !== null && prev.targetWidth !== undefined
+              ? prev.targetWidth
+              : null,
+          anchorOriginX: null,
+          anchorOriginY: null,
+        }
+      })
+    },
+    []
+  )
+
+  const toggleActiveSelectionHandleResize = useCallback((next?: boolean) => {
+    setMoveSession((prev) =>
+      prev && prev.mode === 'selection'
+        ? {
+            ...prev,
+            handleResizeEnabled:
+              next !== undefined ? next : !prev.handleResizeEnabled,
+          }
+        : prev
+    )
+  }, [])
+
+  const toggleActiveSelectionAspectLock = useCallback((next?: boolean) => {
+    setMoveSession((prev) =>
+      prev && prev.mode === 'selection'
+        ? {
+            ...prev,
+            aspectLock: next !== undefined ? next : !prev.aspectLock,
+          }
+        : prev
+    )
+  }, [])
+
   const cancelActiveMove = useCallback(() => {
     setMoveSession(null)
   }, [])
 
   const commitActiveMove = useCallback(() => {
     if (!moveSession || !project) return
-    if (moveSession.dx === 0 && moveSession.dy === 0) {
+    const isContentTransformed = hasActiveMoveContentTransform(moveSession)
+    if (moveSession.dx === 0 && moveSession.dy === 0 && !isContentTransformed) {
       setMoveSession(null)
       return
     }
@@ -1343,27 +1568,61 @@ export function useEditorController(options: UseEditorOptions) {
       moveSession.extractedBuffer &&
       moveSession.initialWorldSelection
     ) {
-      const afterLayer = stampBufferIntoLayerWorld(
-        moveSession.clearedLayer,
-        moveSession.extractedBuffer,
-        moveSession.extractedWidth,
-        moveSession.extractedHeight,
-        moveSession.extractedOriginX + moveSession.dx,
-        moveSession.extractedOriginY + moveSession.dy
-      )
-
       const w = project.width
       const h = project.height
-      const afterWorld = shiftWorldSelectionMask(
-        moveSession.initialWorldSelection,
-        moveSession.dx,
-        moveSession.dy
-      )
+      let afterLayer: LayerRuntime
+      let afterWorld: WorldSelectionMask
+      let historyLabel = 'Move Selection'
+
+      if (isContentTransformed && moveSession.contentBuffer) {
+        const placement = computeTransformedSelectionContent({
+          contentBuffer: moveSession.contentBuffer,
+          contentOriginX: moveSession.contentOriginX ?? moveSession.extractedOriginX,
+          contentOriginY: moveSession.contentOriginY ?? moveSession.extractedOriginY,
+          contentWidth: moveSession.contentWidth ?? moveSession.extractedWidth,
+          contentHeight: moveSession.contentHeight ?? moveSession.extractedHeight,
+          scaleFactor: (moveSession.scalePercent ?? 100) / 100,
+          targetWidth: moveSession.targetWidth ?? null,
+          targetHeight: moveSession.targetHeight ?? null,
+          anchorOriginX: moveSession.anchorOriginX ?? null,
+          anchorOriginY: moveSession.anchorOriginY ?? null,
+          dx: moveSession.dx,
+          dy: moveSession.dy,
+          flipH: Boolean(moveSession.flipH),
+          flipV: Boolean(moveSession.flipV),
+          quarterTurns: moveSession.quarterTurns ?? 0,
+        })
+        afterLayer = stampBufferIntoLayerWorld(
+          moveSession.clearedLayer,
+          placement.scaledBuffer,
+          placement.dstWidth,
+          placement.dstHeight,
+          placement.originX,
+          placement.originY
+        )
+        afterWorld = placement.nextWorldSelection
+        historyLabel = `Transform Selected Pixels (${placement.dstWidth}x${placement.dstHeight})`
+      } else {
+        afterLayer = stampBufferIntoLayerWorld(
+          moveSession.clearedLayer,
+          moveSession.extractedBuffer,
+          moveSession.extractedWidth,
+          moveSession.extractedHeight,
+          moveSession.extractedOriginX + moveSession.dx,
+          moveSession.extractedOriginY + moveSession.dy
+        )
+        afterWorld = shiftWorldSelectionMask(
+          moveSession.initialWorldSelection,
+          moveSession.dx,
+          moveSession.dy
+        )
+      }
+
       const afterCanvasMask = projectWorldSelectionToCanvasMask(afterWorld, w, h)
 
       setMoveSession(null)
       playUiTick('draw', soundEnabled)
-      commitUpdatedLayer(target, afterLayer, 'Move Selection', {
+      commitUpdatedLayer(target, afterLayer, historyLabel, {
         before: moveSession.initialMask,
         after: afterCanvasMask,
         beforeWorld: moveSession.initialWorldSelection,
@@ -1372,6 +1631,7 @@ export function useEditorController(options: UseEditorOptions) {
     }
   }, [
     moveSession,
+    hasActiveMoveContentTransform,
     project,
     layers,
     syncHistoryCounts,
@@ -1410,6 +1670,39 @@ export function useEditorController(options: UseEditorOptions) {
         moveSession.clearedLayer &&
         moveSession.extractedBuffer
       ) {
+        if (hasActiveMoveContentTransform(moveSession) && moveSession.contentBuffer) {
+          const placement = computeTransformedSelectionContent({
+            contentBuffer: moveSession.contentBuffer,
+            contentOriginX:
+              moveSession.contentOriginX ?? moveSession.extractedOriginX,
+            contentOriginY:
+              moveSession.contentOriginY ?? moveSession.extractedOriginY,
+            contentWidth: moveSession.contentWidth ?? moveSession.extractedWidth,
+            contentHeight: moveSession.contentHeight ?? moveSession.extractedHeight,
+            scaleFactor: (moveSession.scalePercent ?? 100) / 100,
+            targetWidth: moveSession.targetWidth ?? null,
+            targetHeight: moveSession.targetHeight ?? null,
+            anchorOriginX: moveSession.anchorOriginX ?? null,
+            anchorOriginY: moveSession.anchorOriginY ?? null,
+            dx: moveSession.dx,
+            dy: moveSession.dy,
+            flipH: Boolean(moveSession.flipH),
+            flipV: Boolean(moveSession.flipV),
+            quarterTurns: moveSession.quarterTurns ?? 0,
+          })
+          const stampedScaled = stampBufferIntoLayerWorld(
+            moveSession.clearedLayer,
+            placement.scaledBuffer,
+            placement.dstWidth,
+            placement.dstHeight,
+            placement.originX,
+            placement.originY
+          )
+          return {
+            layerId: moveSession.layerId,
+            data: extractLayerCanvasView(stampedScaled, w, h),
+          }
+        }
         const stamped = stampBufferIntoLayerWorld(
           moveSession.clearedLayer,
           moveSession.extractedBuffer,
@@ -1424,6 +1717,35 @@ export function useEditorController(options: UseEditorOptions) {
         }
       }
       return null
+    }
+
+    if (popoverPreviewScalePct !== 100 && effectiveWorldSelection) {
+      const extracted = extractSelectedDrawnContentFromLayer(
+        activeLayer,
+        effectiveWorldSelection
+      )
+      if (extracted.hasDrawnPixels) {
+        const placement = computeTransformedSelectionContent({
+          contentBuffer: extracted.contentBuffer,
+          contentOriginX: extracted.contentOriginX,
+          contentOriginY: extracted.contentOriginY,
+          contentWidth: extracted.contentWidth,
+          contentHeight: extracted.contentHeight,
+          scaleFactor: popoverPreviewScalePct / 100,
+        })
+        const stampedScaled = stampBufferIntoLayerWorld(
+          extracted.clearedLayer,
+          placement.scaledBuffer,
+          placement.dstWidth,
+          placement.dstHeight,
+          placement.originX,
+          placement.originY
+        )
+        return {
+          layerId: activeLayer.id,
+          data: extractLayerCanvasView(stampedScaled, w, h),
+        }
+      }
     }
 
     if (liveStrokeBuffer) {
@@ -1606,6 +1928,9 @@ export function useEditorController(options: UseEditorOptions) {
     activeLayerCanvasView,
     isPlaying,
     moveSession,
+    hasActiveMoveContentTransform,
+    popoverPreviewScalePct,
+    effectiveWorldSelection,
     layers,
     liveStrokeBuffer,
     floatingShape,
@@ -2554,6 +2879,53 @@ export function useEditorController(options: UseEditorOptions) {
     ]
   )
 
+  const scaleSelectedPixels = useCallback(
+    (scaleFactor: number): boolean => {
+      if (
+        !project ||
+        !activeLayer ||
+        isGroupLayer(activeLayer) ||
+        isLayerEffectivelyLocked(activeLayer.id, layers) ||
+        !effectiveWorldSelection
+      ) {
+        return false
+      }
+      const scaled = scaleWorldSelectionOnLayer(
+        activeLayer,
+        effectiveWorldSelection,
+        scaleFactor
+      )
+      if (!scaled) return false
+      const beforeMask = cloneSelectionMask(selectionMask)
+      const beforeWorld = cloneWorldSelectionMask(effectiveWorldSelection)
+      const afterMask = projectWorldSelectionToCanvasMask(
+        scaled.nextWorldSelection,
+        project.width,
+        project.height
+      )
+      commitUpdatedLayer(
+        activeLayer,
+        scaled.nextLayer,
+        `Scale Selection ${scaleFactor}x`,
+        {
+          before: beforeMask,
+          after: afterMask,
+          beforeWorld,
+          afterWorld: scaled.nextWorldSelection,
+        }
+      )
+      return true
+    },
+    [
+      project,
+      activeLayer,
+      layers,
+      selectionMask,
+      effectiveWorldSelection,
+      commitUpdatedLayer,
+    ]
+  )
+
   const invertCurrentSelection = useCallback(() => {
     if (!project) return
     const before = cloneSelectionMask(selectionMask)
@@ -2583,6 +2955,104 @@ export function useEditorController(options: UseEditorOptions) {
     effectiveWorldSelection,
     effectiveSelectionMask,
     syncHistoryCounts,
+  ])
+
+  const invertSelectionAndStartTransform = useCallback((): boolean => {
+    if (!project || !activeLayer || activeLayerIsGroup || activeLayerEffectivelyLocked) {
+      return false
+    }
+    const before = cloneSelectionMask(selectionMask)
+    const beforeWorld = cloneWorldSelectionMask(effectiveWorldSelection)
+    const after = invertSelectionMask(
+      effectiveSelectionMask,
+      project.width,
+      project.height
+    )
+    const afterWorld = canvasMaskToWorldSelection(after, project.width, project.height)
+    historyRef.current.push({
+      id: generateId('hist'),
+      label: 'Invert Selection',
+      timestamp: Date.now(),
+      kind: 'selection',
+      beforeSelection: before,
+      afterSelection: cloneSelectionMask(after),
+      beforeWorldSelection: beforeWorld,
+      afterWorldSelection: cloneWorldSelectionMask(afterWorld),
+    })
+    syncHistoryCounts()
+    setSelectionMask(after)
+    setWorldSelection(afterWorld)
+    setPopoverPreviewScalePct(100)
+
+    if (!afterWorld) {
+      setMoveSession(null)
+      return false
+    }
+
+    const { extractedBuffer, clearedLayer } = extractWorldSelectionFromLayer(
+      activeLayer,
+      afterWorld
+    )
+    const drawn = extractSelectedDrawnContentFromLayer(activeLayer, afterWorld)
+    if (!drawn.hasDrawnPixels) {
+      setMoveSession(null)
+      return false
+    }
+
+    if (moveSession?.mode === 'selection') {
+      setMoveSession({
+        mode: 'selection',
+        layerId: activeLayer.id,
+        layerIds: [activeLayer.id],
+        initialLayerOffsets: {
+          [activeLayer.id]: {
+            offsetX: activeLayer.offsetX,
+            offsetY: activeLayer.offsetY,
+          },
+        },
+        dx: 0,
+        dy: 0,
+        scalePercent: 100,
+        hasDrawnPixels: true,
+        contentBuffer: drawn.contentBuffer,
+        contentWidth: drawn.contentWidth,
+        contentHeight: drawn.contentHeight,
+        contentOriginX: drawn.contentOriginX,
+        contentOriginY: drawn.contentOriginY,
+        targetWidth: null,
+        targetHeight: null,
+        anchorOriginX: null,
+        anchorOriginY: null,
+        flipH: false,
+        flipV: false,
+        quarterTurns: 0,
+        handleResizeEnabled: false,
+        aspectLock: true,
+        initialMask: cloneSelectionMask(after),
+        initialWorldSelection: cloneWorldSelectionMask(afterWorld),
+        clearedLayer,
+        extractedBuffer,
+        extractedWidth: afterWorld.width,
+        extractedHeight: afterWorld.height,
+        extractedOriginX: afterWorld.originX,
+        extractedOriginY: afterWorld.originY,
+        initialLayerOffsetX: activeLayer.offsetX,
+        initialLayerOffsetY: activeLayer.offsetY,
+      })
+    }
+    playUiTick('step', soundEnabled)
+    return true
+  }, [
+    project,
+    activeLayer,
+    activeLayerIsGroup,
+    activeLayerEffectivelyLocked,
+    selectionMask,
+    effectiveWorldSelection,
+    effectiveSelectionMask,
+    syncHistoryCounts,
+    moveSession,
+    soundEnabled,
   ])
 
   const clearCurrentSelection = useCallback(() => {
@@ -5834,6 +6304,14 @@ export function useEditorController(options: UseEditorOptions) {
     startLayerMove,
     startMultiLayerMove,
     updateActiveMoveOffset,
+    updateActiveSelectionScale,
+    resizeActiveSelectionByCorner,
+    flipActiveSelectionTransform,
+    rotateActiveSelectionTransform,
+    toggleActiveSelectionHandleResize,
+    toggleActiveSelectionAspectLock,
+    popoverPreviewScalePct,
+    setPopoverPreviewScalePct,
     commitActiveMove,
     cancelActiveMove,
     symmetryMode,
@@ -5845,6 +6323,7 @@ export function useEditorController(options: UseEditorOptions) {
     selectionMask: displaySelectionMask,
     worldSelection: displayWorldSelection,
     hasSelection: effectiveWorldSelection !== null || effectiveSelectionMask !== null,
+    hasSelectedDrawnPixels,
     clipboard,
     isContinuousDrawing,
     compositedBuffer,
@@ -5869,7 +6348,9 @@ export function useEditorController(options: UseEditorOptions) {
     cutSelectedPixels,
     pasteClipboardPixels,
     flipSelectedPixels,
+    scaleSelectedPixels,
     invertCurrentSelection,
+    invertSelectionAndStartTransform,
     clearCurrentSelection,
     addNewLayer,
     addNewLayerGroup,

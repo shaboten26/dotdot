@@ -550,7 +550,7 @@ interface SelectionReadyBarProps {
 
 /**
  * Compact 1-line Selection Ready Bar shown when a selection exists before entering Move mode
- * (and when ToolDetailPopover is closed), giving immediate access to "Start Move" without hiding the canvas.
+ * (and when ToolDetailPopover is closed), giving immediate access to ONLY "Start Move" and "Deselect" without hiding the canvas.
  */
 export function SelectionReadyBar({
   onStartMove,
@@ -594,25 +594,52 @@ export function SelectionReadyBar({
 interface ActiveMoveBarProps {
   moveSession: ActiveMoveSession
   onMoveStep: (dx: number, dy: number) => void
+  onChangeSelectionScale?: (nextScalePercent: number) => void
+  onFlipSelectionTransform?: (dir: 'horizontal' | 'vertical') => void
+  onRotateSelectionTransform?: (deltaQuarterTurns: -1 | 1) => void
+  onToggleHandleResize?: (next?: boolean) => void
+  onToggleAspectLock?: (next?: boolean) => void
+  onInvertSelectionToTransform?: () => void
   onCommit: () => void
   onCancel: () => void
 }
 
 /**
- * Compact Unified Move Bar for Selection Move, Single-Layer Move, and Multi-Layer Batch Move:
- * - Single compact row so the canvas & selected pixels remain maximally visible.
- * - Explicit Up / Down / Left / Right buttons move strictly 1 canvas pixel per click/tap
- *   regardless of zoom level, with optional smooth hold-repeat after 340ms.
+ * Compact Unified Move & Content Transform Bar for Selection Content Transform/Move, Single-Layer Move, and Multi-Layer Batch Move:
+ * - Scales/flips/rotates ONLY the actually drawn non-transparent pixels inside the selection ("Transform Selected Pixels").
+ * - Supports both `<PixelSlider />` (25%..400%, 1% step) AND dotpict-style 4-corner canvas handle drag (`タッチで変形`).
  */
 export function ActiveMoveBar({
   moveSession,
   onMoveStep,
+  onChangeSelectionScale,
+  onFlipSelectionTransform,
+  onRotateSelectionTransform,
+  onToggleHandleResize,
+  onToggleAspectLock,
+  onInvertSelectionToTransform,
   onCommit,
   onCancel,
 }: ActiveMoveBarProps) {
   const { t } = useI18n()
   const holdTimeoutRef = useRef<number | null>(null)
   const holdIntervalRef = useRef<number | null>(null)
+  const isSelectionMove = moveSession.mode === 'selection'
+  const hasDrawnContent = moveSession.hasDrawnPixels !== false
+  const currentScalePercent = moveSession.scalePercent ?? 100
+  const origW = Math.max(1, moveSession.contentWidth ?? moveSession.extractedWidth)
+  const origH = Math.max(1, moveSession.contentHeight ?? moveSession.extractedHeight)
+  const turns = (((moveSession.quarterTurns ?? 0) % 4) + 4) % 4
+  const baseW = turns % 2 === 1 ? origH : origW
+  const baseH = turns % 2 === 1 ? origW : origH
+  const scaledW =
+    moveSession.targetWidth !== null && moveSession.targetWidth !== undefined
+      ? Math.max(1, Math.round(moveSession.targetWidth))
+      : Math.max(1, Math.round((baseW * currentScalePercent) / 100))
+  const scaledH =
+    moveSession.targetHeight !== null && moveSession.targetHeight !== undefined
+      ? Math.max(1, Math.round(moveSession.targetHeight))
+      : Math.max(1, Math.round((baseH * currentScalePercent) / 100))
 
   const stopHoldRepeat = () => {
     if (holdTimeoutRef.current !== null) {
@@ -647,108 +674,266 @@ export function ActiveMoveBar({
 
   return (
     <div
-      className="px-2 py-1.5 bg-[var(--bg-panel)] border-t-2 border-[var(--border-pixel)] flex flex-wrap items-center justify-between gap-1.5 shrink-0"
+      className="px-2 py-1.5 bg-[var(--bg-panel)] border-t-2 border-[var(--border-pixel)] space-y-1.5 shrink-0"
       data-testid="active-move-bar"
     >
-      {/* Compact Offset Readout */}
-      <div
-        className="flex items-center gap-1 text-xs font-bold text-[var(--accent-teal)] shrink-0"
-        data-testid="active-move-offset-badge"
-      >
-        <PixelIcon name="move" size={13} />
-        <span className="hidden sm:inline truncate max-w-[110px]">{labelShort}</span>
-        <span className="font-mono text-[11px] px-1.5 py-0.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
-          {moveSession.dx >= 0 ? '+' : ''}
-          {moveSession.dx},{moveSession.dy >= 0 ? '+' : ''}
-          {moveSession.dy}px
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        {/* Compact Offset Readout */}
+        <div
+          className="flex items-center gap-1 text-xs font-bold text-[var(--accent-teal)] shrink-0"
+          data-testid="active-move-offset-badge"
+        >
+          <PixelIcon name="move" size={13} />
+          <span className="hidden sm:inline truncate max-w-[110px]">{labelShort}</span>
+          <span className="font-mono text-[11px] px-1.5 py-0.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
+            {moveSession.dx >= 0 ? '+' : ''}
+            {moveSession.dx},{moveSession.dy >= 0 ? '+' : ''}
+            {moveSession.dy}px
+          </span>
+        </div>
+
+        {/* Explicit 1px Directional Arrow Buttons (Left / Up / Down / Right) */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onMoveStep(-1, 0)}
+            onPointerDown={(e) => {
+              if (e.button === 0 || e.pointerType !== 'mouse') startHoldRepeat(-1, 0)
+            }}
+            onPointerUp={stopHoldRepeat}
+            onPointerLeave={stopHoldRepeat}
+            onPointerCancel={stopHoldRepeat}
+            className="pixel-btn min-w-[38px] min-h-[36px] flex items-center justify-center"
+            aria-label="Move Left 1px"
+            data-testid="move-step-left"
+          >
+            <PixelIcon name="arrowLeft" size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onMoveStep(0, -1)}
+            onPointerDown={(e) => {
+              if (e.button === 0 || e.pointerType !== 'mouse') startHoldRepeat(0, -1)
+            }}
+            onPointerUp={stopHoldRepeat}
+            onPointerLeave={stopHoldRepeat}
+            onPointerCancel={stopHoldRepeat}
+            className="pixel-btn min-w-[38px] min-h-[36px] flex items-center justify-center"
+            aria-label="Move Up 1px"
+            data-testid="move-step-up"
+          >
+            <PixelIcon name="arrowUp" size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onMoveStep(0, 1)}
+            onPointerDown={(e) => {
+              if (e.button === 0 || e.pointerType !== 'mouse') startHoldRepeat(0, 1)
+            }}
+            onPointerUp={stopHoldRepeat}
+            onPointerLeave={stopHoldRepeat}
+            onPointerCancel={stopHoldRepeat}
+            className="pixel-btn min-w-[38px] min-h-[36px] flex items-center justify-center"
+            aria-label="Move Down 1px"
+            data-testid="move-step-down"
+          >
+            <PixelIcon name="arrowDown" size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onMoveStep(1, 0)}
+            onPointerDown={(e) => {
+              if (e.button === 0 || e.pointerType !== 'mouse') startHoldRepeat(1, 0)
+            }}
+            onPointerUp={stopHoldRepeat}
+            onPointerLeave={stopHoldRepeat}
+            onPointerCancel={stopHoldRepeat}
+            className="pixel-btn min-w-[38px] min-h-[36px] flex items-center justify-center"
+            aria-label="Move Right 1px"
+            data-testid="move-step-right"
+          >
+            <PixelIcon name="arrowRight" size={14} />
+          </button>
+        </div>
+
+        {/* Selection Drawn-Content Flip / Rotate / Corner-Drag Toggles */}
+        {isSelectionMove && hasDrawnContent && (
+          <div className="flex flex-wrap items-center gap-1">
+            {onFlipSelectionTransform && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onFlipSelectionTransform('horizontal')}
+                  title={t('flipH')}
+                  className={`min-h-[34px] px-2 text-xs font-bold flex items-center gap-1 ${
+                    moveSession.flipH ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
+                  }`}
+                  data-testid="selection-transform-flip-h"
+                >
+                  <PixelIcon name="flipH" size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onFlipSelectionTransform('vertical')}
+                  title={t('flipV')}
+                  className={`min-h-[34px] px-2 text-xs font-bold flex items-center gap-1 ${
+                    moveSession.flipV ? 'pixel-btn pixel-btn-active' : 'pixel-btn'
+                  }`}
+                  data-testid="selection-transform-flip-v"
+                >
+                  <PixelIcon name="flipV" size={13} />
+                </button>
+              </>
+            )}
+            {onRotateSelectionTransform && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onRotateSelectionTransform(-1)}
+                  title={t('rotLeft90')}
+                  className="pixel-btn min-h-[34px] px-2 text-xs font-bold flex items-center gap-1"
+                  data-testid="selection-transform-rot-left"
+                >
+                  <PixelIcon name="rotLeft" size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRotateSelectionTransform(1)}
+                  title={t('rotRight90')}
+                  className="pixel-btn min-h-[34px] px-2 text-xs font-bold flex items-center gap-1"
+                  data-testid="selection-transform-rot-right"
+                >
+                  <PixelIcon name="rotRight" size={13} />
+                </button>
+              </>
+            )}
+            {onToggleHandleResize && (
+              <button
+                type="button"
+                onClick={() => onToggleHandleResize()}
+                aria-pressed={Boolean(moveSession.handleResizeEnabled)}
+                className={`min-h-[34px] px-2 text-[11px] font-bold flex items-center gap-1 ${
+                  moveSession.handleResizeEnabled
+                    ? 'pixel-btn pixel-btn-active'
+                    : 'pixel-btn'
+                }`}
+                data-testid="selection-handle-resize-toggle"
+              >
+                <PixelIcon name="resize" size={12} />
+                <span>{t('selectionHandleResizeToggle')}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Commit + Rightmost Cancel */}
+        <div className="flex items-center gap-1 ml-auto">
+          <button
+            type="button"
+            onClick={onCommit}
+            className="pixel-btn pixel-btn-teal min-h-[36px] px-2.5 text-xs font-bold flex items-center gap-1"
+            data-testid="commit-move-btn"
+          >
+            <PixelIcon name="check" size={13} />
+            <span>{t('commitMoveBtn')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="pixel-btn pixel-btn-danger min-h-[36px] px-2 text-xs font-bold flex items-center gap-1"
+            data-testid="cancel-move-btn"
+          >
+            <PixelIcon name="close" size={13} />
+            <span>{t('cancelMoveBtn')}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Explicit 1px Directional Arrow Buttons (Left / Up / Down / Right) */}
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => onMoveStep(-1, 0)}
-          onPointerDown={(e) => {
-            if (e.button === 0 || e.pointerType !== 'mouse') startHoldRepeat(-1, 0)
-          }}
-          onPointerUp={stopHoldRepeat}
-          onPointerLeave={stopHoldRepeat}
-          onPointerCancel={stopHoldRepeat}
-          className="pixel-btn min-w-[38px] min-h-[36px] flex items-center justify-center"
-          aria-label="Move Left 1px"
-          data-testid="move-step-left"
+      {/* Live Non-Integer Selection Drawn-Pixel Scale Slider (25% .. 400%, nearest-neighbor) */}
+      {isSelectionMove && hasDrawnContent && onChangeSelectionScale && (
+        <div
+          className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-subtle)] text-xs"
+          data-testid="selection-scale-slider-row"
         >
-          <PixelIcon name="arrowLeft" size={14} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onMoveStep(0, -1)}
-          onPointerDown={(e) => {
-            if (e.button === 0 || e.pointerType !== 'mouse') startHoldRepeat(0, -1)
-          }}
-          onPointerUp={stopHoldRepeat}
-          onPointerLeave={stopHoldRepeat}
-          onPointerCancel={stopHoldRepeat}
-          className="pixel-btn min-w-[38px] min-h-[36px] flex items-center justify-center"
-          aria-label="Move Up 1px"
-          data-testid="move-step-up"
-        >
-          <PixelIcon name="arrowUp" size={14} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onMoveStep(0, 1)}
-          onPointerDown={(e) => {
-            if (e.button === 0 || e.pointerType !== 'mouse') startHoldRepeat(0, 1)
-          }}
-          onPointerUp={stopHoldRepeat}
-          onPointerLeave={stopHoldRepeat}
-          onPointerCancel={stopHoldRepeat}
-          className="pixel-btn min-w-[38px] min-h-[36px] flex items-center justify-center"
-          aria-label="Move Down 1px"
-          data-testid="move-step-down"
-        >
-          <PixelIcon name="arrowDown" size={14} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onMoveStep(1, 0)}
-          onPointerDown={(e) => {
-            if (e.button === 0 || e.pointerType !== 'mouse') startHoldRepeat(1, 0)
-          }}
-          onPointerUp={stopHoldRepeat}
-          onPointerLeave={stopHoldRepeat}
-          onPointerCancel={stopHoldRepeat}
-          className="pixel-btn min-w-[38px] min-h-[36px] flex items-center justify-center"
-          aria-label="Move Right 1px"
-          data-testid="move-step-right"
-        >
-          <PixelIcon name="arrowRight" size={14} />
-        </button>
-      </div>
+          <span className="font-bold text-[var(--text-secondary)] flex items-center gap-1 shrink-0">
+            <PixelIcon name="resize" size={12} />
+            <span>{t('scaleSelectionBtn')}:</span>
+            <strong
+              className="font-mono text-[var(--text-primary)]"
+              data-testid="selection-scale-readout"
+            >
+              {currentScalePercent}% ({origW}×{origH}→{scaledW}×{scaledH}px)
+            </strong>
+          </span>
 
-      {/* Commit + Rightmost Cancel */}
-      <div className="flex items-center gap-1 ml-auto">
-        <button
-          type="button"
-          onClick={onCommit}
-          className="pixel-btn pixel-btn-teal min-h-[36px] px-2.5 text-xs font-bold flex items-center gap-1"
-          data-testid="commit-move-btn"
+          <PixelSlider
+            min={25}
+            max={400}
+            step={1}
+            value={currentScalePercent}
+            unit="%"
+            ariaLabel={t('scaleSelectionLabel')}
+            onChange={onChangeSelectionScale}
+            className="flex-1 min-w-[140px]"
+            testId="selection-scale-slider"
+          />
+
+          <div className="flex flex-wrap items-center gap-1 shrink-0">
+            {(
+              [
+                { pct: 50, label: t('scaleSelectionHalf'), tid: 'selection-scale-preset-50' },
+                { pct: 100, label: t('scaleSelectionResetBtn'), tid: 'selection-scale-preset-100' },
+                { pct: 150, label: '150%', tid: 'selection-scale-preset-150' },
+                { pct: 200, label: t('scaleSelection2x'), tid: 'selection-scale-preset-200' },
+              ] as const
+            ).map((p) => (
+              <button
+                key={p.pct}
+                type="button"
+                onClick={() => onChangeSelectionScale(p.pct)}
+                className={`min-h-[28px] px-1.5 text-[11px] font-bold ${
+                  currentScalePercent === p.pct && moveSession.targetWidth == null
+                    ? 'pixel-btn pixel-btn-active'
+                    : 'pixel-btn'
+                }`}
+                data-testid={p.tid}
+              >
+                {p.label}
+              </button>
+            ))}
+            {moveSession.handleResizeEnabled && onToggleAspectLock && (
+              <PixelCheckbox
+                checked={moveSession.aspectLock !== false}
+                onChange={(next) => onToggleAspectLock(next)}
+                label={t('selectionAspectLockToggle')}
+                testId="selection-aspect-lock-checkbox"
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Helpful Guard When Selection Contains Only Empty/Transparent Background Pixels */}
+      {isSelectionMove && !hasDrawnContent && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border-subtle)] text-[11px]"
+          data-testid="selection-no-drawn-pixels-hint"
         >
-          <PixelIcon name="check" size={13} />
-          <span>{t('commitMoveBtn')}</span>
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="pixel-btn pixel-btn-danger min-h-[36px] px-2 text-xs font-bold flex items-center gap-1"
-          data-testid="cancel-move-btn"
-        >
-          <PixelIcon name="close" size={13} />
-          <span>{t('cancelMoveBtn')}</span>
-        </button>
-      </div>
+          <span className="text-[var(--text-secondary)] font-bold">
+            {t('selectionNoDrawnPixelsHint')}
+          </span>
+          {onInvertSelectionToTransform && (
+            <button
+              type="button"
+              onClick={onInvertSelectionToTransform}
+              className="pixel-btn pixel-btn-teal min-h-[30px] px-2.5 text-xs font-bold shrink-0"
+              data-testid="selection-invert-to-transform-btn"
+            >
+              {t('selectionInvertToTransformBtn')}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -762,7 +947,10 @@ interface ToolDetailPopoverProps {
   eyedropperDoubleTap: boolean
   onToggleEyedropperDoubleTap: (next: boolean) => void
   hasSelection: boolean
+  hasSelectedDrawnPixels?: boolean
   hasClipboard: boolean
+  previewScalePct?: number
+  onPreviewScaleChange?: (pct: number) => void
   onChange: (patch: Partial<ToolSettings>) => void
   onStartSelectionMove: () => void
   onNudgeSelection: (dx: number, dy: number) => void
@@ -771,7 +959,9 @@ interface ToolDetailPopoverProps {
   onCopy: () => void
   onPaste: () => void
   onFlipSelection: (dir: 'horizontal' | 'vertical') => void
+  onScaleSelection?: (scaleFactor: number) => void
   onInvertSelection: () => void
+  onInvertSelectionToTransform?: () => void
   onClearSelection: () => void
 }
 
@@ -784,7 +974,10 @@ export function ToolDetailPopover({
   eyedropperDoubleTap,
   onToggleEyedropperDoubleTap,
   hasSelection,
+  hasSelectedDrawnPixels = true,
   hasClipboard,
+  previewScalePct,
+  onPreviewScaleChange,
   onChange,
   onStartSelectionMove,
   onNudgeSelection,
@@ -793,12 +986,20 @@ export function ToolDetailPopover({
   onCopy,
   onPaste,
   onFlipSelection,
+  onScaleSelection,
   onInvertSelection,
+  onInvertSelectionToTransform,
   onClearSelection,
 }: ToolDetailPopoverProps) {
   const { t } = useI18n()
   const { reducedMotion } = useApp()
   const [showOutlineConfig, setShowOutlineConfig] = useState(false)
+  const [customScalePct, setCustomScalePct] = useState<number>(100)
+  const effectiveScalePct = previewScalePct ?? customScalePct
+  const updateScalePct = (next: number) => {
+    setCustomScalePct(next)
+    onPreviewScaleChange?.(next)
+  }
 
   const sizePresetOptions = BRUSH_SIZE_PRESET_VALUES.map((sz) => ({
     value: sz,
@@ -1521,6 +1722,108 @@ export function ToolDetailPopover({
                 >
                   {t('clearSelection')}
                 </button>
+              </div>
+
+              {/* Non-Integer & Integer Drawn-Pixel Transform Scale Slider (25% .. 400%, nearest-neighbor, live preview) */}
+              <div
+                className="p-2 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] space-y-2"
+                data-testid="select-scale-controls"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[var(--text-secondary)] flex items-center gap-1">
+                    <PixelIcon name="resize" size={12} />
+                    <span>{t('scaleSelectionLabel')}:</span>
+                    <strong
+                      className="font-mono text-[var(--text-primary)]"
+                      data-testid="select-scale-pct-label"
+                    >
+                      {effectiveScalePct}%
+                    </strong>
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={
+                      !hasSelection ||
+                      !hasSelectedDrawnPixels ||
+                      effectiveScalePct === 100
+                    }
+                    onClick={() => {
+                      const targetRatio = effectiveScalePct / 100
+                      onScaleSelection?.(targetRatio)
+                      setCustomScalePct(100)
+                      onPreviewScaleChange?.(100)
+                    }}
+                    className="pixel-btn pixel-btn-teal min-h-[32px] px-3 text-xs font-bold"
+                    data-testid="select-scale-apply-btn"
+                  >
+                    {t('apply')}
+                  </button>
+                </div>
+
+                <PixelSlider
+                  min={25}
+                  max={400}
+                  step={1}
+                  value={effectiveScalePct}
+                  unit="%"
+                  ariaLabel={t('scaleSelectionLabel')}
+                  onChange={updateScalePct}
+                  disabled={hasSelection && !hasSelectedDrawnPixels}
+                  className="w-full"
+                  testId="select-scale-slider"
+                />
+
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      { pct: 50, tid: 'select-scale-05x-btn' },
+                      { pct: 75, tid: 'select-scale-075x-btn' },
+                      { pct: 100, tid: 'select-scale-1x-btn' },
+                      { pct: 125, tid: 'select-scale-125x-btn' },
+                      { pct: 150, tid: 'select-scale-15x-btn' },
+                      { pct: 200, tid: 'select-scale-2x-btn' },
+                      { pct: 300, tid: 'select-scale-3x-btn' },
+                      { pct: 400, tid: 'select-scale-4x-btn' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.pct}
+                      type="button"
+                      disabled={hasSelection && !hasSelectedDrawnPixels}
+                      onClick={() => updateScalePct(p.pct)}
+                      className={`min-h-[30px] px-2 text-[11px] font-bold ${
+                        effectiveScalePct === p.pct
+                          ? 'pixel-btn pixel-btn-active'
+                          : 'pixel-btn'
+                      }`}
+                      data-testid={p.tid}
+                    >
+                      {p.pct}%
+                    </button>
+                  ))}
+                </div>
+
+                {hasSelection && !hasSelectedDrawnPixels && (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border-subtle)] text-[11px]"
+                    data-testid="popover-no-drawn-pixels-hint"
+                  >
+                    <span className="text-[var(--text-secondary)] font-bold">
+                      {t('selectionNoDrawnPixelsHint')}
+                    </span>
+                    {onInvertSelectionToTransform && (
+                      <button
+                        type="button"
+                        onClick={onInvertSelectionToTransform}
+                        className="pixel-btn pixel-btn-teal min-h-[28px] px-2 text-[11px] font-bold"
+                        data-testid="popover-invert-to-transform-btn"
+                      >
+                        {t('selectionInvertToTransformBtn')}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Section 3: Selection Outline Color RESTRICTED strictly to current project palette swatches! */}

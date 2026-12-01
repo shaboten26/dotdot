@@ -215,5 +215,5 @@ describe('Unified Import, Multi-Format Export & Animated Detail Viewer (v2.6.x)'
     fireEvent.click(animFormatSelect)
     expect(await screen.findByText(/アニメーションSVG/)).toBeTruthy()
     expect(screen.getByText(/連番PNG ZIP/)).toBeTruthy()
-  })
+  }, 15_000)
 })

@@ -10,8 +10,8 @@ describe('v3.1.0 UX, Palette 1-Step Undo Coalescing, Toolbar Layout & Interactiv
     window.history.pushState({}, '', '/')
   })
 
-  it('1. Grayscale badge wording is updated to "白黒表示" and APP_VERSION is unified at 3.2.1', () => {
-    expect(APP_VERSION).toBe('3.2.1')
+  it('1. Grayscale badge wording is updated to "白黒表示" and APP_VERSION is unified at 3.2.2', () => {
+    expect(APP_VERSION).toBe('3.2.2')
     expect(translate('ja', 'grayscalePreviewActiveBadge')).toBe('白黒表示')
     expect(translate('ko', 'grayscalePreviewActiveBadge')).toBe('흑백 표시')
   })
@@ -136,7 +136,7 @@ describe('v3.1.0 UX, Palette 1-Step Undo Coalescing, Toolbar Layout & Interactiv
     ).toBe(firstSwatchBefore)
   })
 
-  it('4. Overflow truncation ("…") is applied on PC Keyboard Shortcuts labels/menus and Settings displays v3.2.1 + updated Legal docs', async () => {
+  it('4. Overflow truncation ("…") is applied on PC Keyboard Shortcuts labels/menus and Settings displays v3.2.2 + updated Legal docs', async () => {
     render(<App />)
 
     fireEvent.click(await screen.findByTestId('new-artwork-btn'))
@@ -152,7 +152,7 @@ describe('v3.1.0 UX, Palette 1-Step Undo Coalescing, Toolbar Layout & Interactiv
     fireEvent.click(screen.getByTestId('nav-settings-btn'))
 
     // Check Settings v3.1.0, tutorial replay button, and LegalDocsModal updated WebRTC + Web Analytics clauses
-    expect(await screen.findByText('v3.2.1')).toBeTruthy()
+    expect(await screen.findByText('v3.2.2')).toBeTruthy()
     expect(screen.getByTestId('settings-restart-tutorial-btn')).toBeTruthy()
 
     fireEvent.click(screen.getByTestId('open-privacy-btn'))

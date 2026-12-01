@@ -88,6 +88,19 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
 
+function yieldForUiPaint(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve()
+  return new Promise((resolve) => {
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => {
+        window.setTimeout(resolve, 0)
+      })
+    } else {
+      window.setTimeout(resolve, 0)
+    }
+  })
+}
+
 function sliceFramesForTag(
   frames: readonly FrameMeta[] | undefined,
   tag: AnimationTag | null
@@ -924,9 +937,11 @@ export function UnifiedExportModal({
   }
 
   const handleDownload = async () => {
+    if (encoding) return
     setEncoding(true)
     setExportError(null)
     try {
+      await yieldForUiPaint()
       const payload = await buildExportPayload()
       if (!payload) return
       triggerBlobDownload(payload.blob, payload.filename)
@@ -952,9 +967,11 @@ export function UnifiedExportModal({
   }
 
   const handleShare = async () => {
+    if (encoding) return
     setEncoding(true)
     setExportError(null)
     try {
+      await yieldForUiPaint()
       const payload = await buildExportPayload()
       if (!payload) return
       const file = new File([payload.blob], payload.filename, {
@@ -1472,6 +1489,35 @@ export function UnifiedExportModal({
           </div>
         )}
 
+        {encoding && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-primary)] space-y-1.5"
+            data-testid="unified-export-progress-banner"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-[var(--text-primary)]">
+              <span className="flex items-center gap-1.5">
+                <PixelIcon name="clock" size={14} />
+                <span>{t('exportingStatusLabel')}</span>
+              </span>
+              {abortRef.current && (
+                <button
+                  type="button"
+                  onClick={() => abortRef.current?.abort()}
+                  className="pixel-btn pixel-btn-danger min-h-[28px] px-2.5 text-[11px] font-bold"
+                  data-testid="unified-export-cancel-btn"
+                >
+                  {t('cancel')}
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+              {t('exportingStatusHint')}
+            </p>
+          </div>
+        )}
+
         {/* Primary Download + Share Actions */}
         <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5 pt-1">
           <button
@@ -1481,8 +1527,10 @@ export function UnifiedExportModal({
             className="min-h-[46px] min-w-0 px-3 pixel-btn pixel-btn-active text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5"
             data-testid="unified-export-download-btn"
           >
-            <PixelIcon name="download" size={16} />
-            <span className="truncate">{t('exportSaveFileBtn')}</span>
+            <PixelIcon name={encoding ? 'clock' : 'download'} size={16} />
+            <span className="truncate">
+              {encoding ? t('exportingStatusLabel') : t('exportSaveFileBtn')}
+            </span>
           </button>
 
           <button
@@ -1492,8 +1540,10 @@ export function UnifiedExportModal({
             className="min-h-[46px] min-w-0 px-3 pixel-btn pixel-btn-teal text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5"
             data-testid="unified-export-share-btn"
           >
-            <PixelIcon name="share" size={16} />
-            <span className="truncate">{t('exportShareFileBtn')}</span>
+            <PixelIcon name={encoding ? 'clock' : 'share'} size={16} />
+            <span className="truncate">
+              {encoding ? t('exportingStatusLabel') : t('exportShareFileBtn')}
+            </span>
           </button>
         </div>
 

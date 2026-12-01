@@ -39,7 +39,7 @@ describe('v3.2.0 Full Feature Verification (main)', () => {
   })
 
   it('1. Supports up to 512x512 canvas size across MAX_CANVAS_SIZE, creation, persistence, and .dotdot round-trip', async () => {
-    expect(APP_VERSION).toBe('3.2.1')
+    expect(APP_VERSION).toBe('3.2.2')
     expect(MAX_CANVAS_SIZE).toBe(512)
 
     const pal = normalizeProjectPalette({

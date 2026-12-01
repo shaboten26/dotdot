@@ -338,6 +338,394 @@ export function flipWorldSelectionOnLayer(
   return { nextLayer, nextWorldSelection }
 }
 
+export function hasSelectedDrawnPixelsOnLayer(
+  layer: LayerRuntime | null | undefined,
+  ws: WorldSelectionMask | null | undefined
+): boolean {
+  if (!layer || !ws || ws.width <= 0 || ws.height <= 0) return false
+  for (let sy = 0; sy < ws.height; sy++) {
+    const wy = ws.originY + sy
+    const rowOff = sy * ws.width
+    for (let sx = 0; sx < ws.width; sx++) {
+      if (ws.mask[rowOff + sx] === 0) continue
+      if (getLayerWorldPixelIndex(layer, ws.originX + sx, wy) !== TRANSPARENT_INDEX) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+export interface ExtractedSelectionDrawnContent {
+  hasDrawnPixels: boolean
+  contentBuffer: Uint8Array
+  contentWidth: number
+  contentHeight: number
+  contentOriginX: number
+  contentOriginY: number
+  clearedLayer: LayerRuntime
+}
+
+/**
+ * Extracts ONLY the actually drawn (non-transparent, `!== TRANSPARENT_INDEX`) pixels inside `ws`
+ * into a tight bounding-box `contentBuffer` (`contentWidth × contentHeight` at `(contentOriginX, contentOriginY)`),
+ * while clearing those selected drawn pixels from `clearedLayer`.
+ * Unselected pixels (`ws.mask === 0`) and transparent background pixels are NEVER scaled or turned into a bloated selection box!
+ */
+export function extractSelectedDrawnContentFromLayer(
+  layer: LayerRuntime,
+  ws: WorldSelectionMask
+): ExtractedSelectionDrawnContent {
+  const clearedData = new Uint8Array(layer.data)
+
+  let minWx = Infinity
+  let minWy = Infinity
+  let maxWx = -Infinity
+  let maxWy = -Infinity
+
+  for (let sy = 0; sy < ws.height; sy++) {
+    const wy = ws.originY + sy
+    const ly = wy - layer.offsetY
+    const rowOff = sy * ws.width
+    for (let sx = 0; sx < ws.width; sx++) {
+      if (ws.mask[rowOff + sx] === 0) continue
+      const wx = ws.originX + sx
+      const lx = wx - layer.offsetX
+      if (lx >= 0 && ly >= 0 && lx < layer.dataWidth && ly < layer.dataHeight) {
+        const sOff = ly * layer.dataWidth + lx
+        const val = layer.data[sOff]!
+        if (val !== TRANSPARENT_INDEX) {
+          if (wx < minWx) minWx = wx
+          if (wx > maxWx) maxWx = wx
+          if (wy < minWy) minWy = wy
+          if (wy > maxWy) maxWy = wy
+          clearedData[sOff] = TRANSPARENT_INDEX
+        }
+      }
+    }
+  }
+
+  const clearedLayer: LayerRuntime = {
+    ...layer,
+    data: clearedData,
+  }
+
+  if (maxWx < minWx || maxWy < minWy) {
+    return {
+      hasDrawnPixels: false,
+      contentBuffer: new Uint8Array(0),
+      contentWidth: 0,
+      contentHeight: 0,
+      contentOriginX: ws.originX,
+      contentOriginY: ws.originY,
+      clearedLayer,
+    }
+  }
+
+  const contentWidth = maxWx - minWx + 1
+  const contentHeight = maxWy - minWy + 1
+  const contentBuffer = createPixelBuffer(contentWidth, contentHeight)
+
+  for (let cy = 0; cy < contentHeight; cy++) {
+    const wy = minWy + cy
+    const sy = wy - ws.originY
+    if (sy < 0 || sy >= ws.height) continue
+    for (let cx = 0; cx < contentWidth; cx++) {
+      const wx = minWx + cx
+      const sx = wx - ws.originX
+      if (sx < 0 || sx >= ws.width) continue
+      if (ws.mask[sy * ws.width + sx] === 0) continue
+      const val = getLayerWorldPixelIndex(layer, wx, wy)
+      if (val !== TRANSPARENT_INDEX) {
+        contentBuffer[cy * contentWidth + cx] = val
+      }
+    }
+  }
+
+  return {
+    hasDrawnPixels: true,
+    contentBuffer,
+    contentWidth,
+    contentHeight,
+    contentOriginX: minWx,
+    contentOriginY: minWy,
+    clearedLayer,
+  }
+}
+
+export interface TransformSelectionContentParams {
+  contentBuffer: Uint8Array
+  contentOriginX: number
+  contentOriginY: number
+  contentWidth: number
+  contentHeight: number
+  scaleFactor?: number
+  targetWidth?: number | null
+  targetHeight?: number | null
+  anchorOriginX?: number | null
+  anchorOriginY?: number | null
+  dx?: number
+  dy?: number
+  flipH?: boolean
+  flipV?: boolean
+  quarterTurns?: number
+}
+
+/**
+ * Transforms tight drawn pixel content (`contentBuffer`, `contentWidth × contentHeight`) using
+ * crisp nearest-neighbor sampling (zero anti-aliased blur, pure 1-byte palette indices),
+ * optional horizontal/vertical flip, optional 90° rotation, and either percentage scale (`scaleFactor`)
+ * anchored at the drawn content's center OR explicit `targetWidth × targetHeight` anchored at `(anchorOriginX, anchorOriginY)`.
+ * The returned `nextWorldSelection.mask` marks ONLY non-transparent transformed pixels (`!== TRANSPARENT_INDEX`).
+ */
+export function computeTransformedSelectionContent(
+  params: TransformSelectionContentParams
+): {
+  scaledBuffer: Uint8Array
+  dstWidth: number
+  dstHeight: number
+  originX: number
+  originY: number
+  nextWorldSelection: WorldSelectionMask
+} {
+  const {
+    contentBuffer,
+    contentOriginX,
+    contentOriginY,
+    contentWidth,
+    contentHeight,
+    scaleFactor = 1,
+    targetWidth = null,
+    targetHeight = null,
+    anchorOriginX = null,
+    anchorOriginY = null,
+    dx = 0,
+    dy = 0,
+    flipH = false,
+    flipV = false,
+    quarterTurns = 0,
+  } = params
+
+  const srcW0 = Math.max(1, Math.trunc(contentWidth))
+  const srcH0 = Math.max(1, Math.trunc(contentHeight))
+
+  // 1. Apply lossless flip on original content buffer if requested
+  let workingBuf = contentBuffer
+  if (flipH || flipV) {
+    const flipped = createPixelBuffer(srcW0, srcH0)
+    for (let y = 0; y < srcH0; y++) {
+      const fy = flipV ? srcH0 - 1 - y : y
+      for (let x = 0; x < srcW0; x++) {
+        const fx = flipH ? srcW0 - 1 - x : x
+        flipped[fy * srcW0 + fx] = contentBuffer[y * srcW0 + x]!
+      }
+    }
+    workingBuf = flipped
+  }
+
+  // 2. Apply lossless 90° quarter-turn rotation if requested
+  const turns = ((Math.trunc(quarterTurns) % 4) + 4) % 4
+  let baseW = srcW0
+  let baseH = srcH0
+  if (turns === 2) {
+    const rot = createPixelBuffer(srcW0, srcH0)
+    for (let y = 0; y < srcH0; y++) {
+      for (let x = 0; x < srcW0; x++) {
+        rot[(srcH0 - 1 - y) * srcW0 + (srcW0 - 1 - x)] = workingBuf[y * srcW0 + x]!
+      }
+    }
+    workingBuf = rot
+  } else if (turns === 1 || turns === 3) {
+    baseW = srcH0
+    baseH = srcW0
+    const rot = createPixelBuffer(baseW, baseH)
+    for (let y = 0; y < srcH0; y++) {
+      for (let x = 0; x < srcW0; x++) {
+        const rx = turns === 1 ? srcH0 - 1 - y : y
+        const ry = turns === 1 ? x : srcW0 - 1 - x
+        rot[ry * baseW + rx] = workingBuf[y * srcW0 + x]!
+      }
+    }
+    workingBuf = rot
+  }
+
+  // 3. Determine destination pixel dimensions
+  const clampedFactor = Math.max(0.1, Math.min(16, scaleFactor))
+  const dstWidth =
+    targetWidth !== null && targetWidth !== undefined
+      ? Math.max(1, Math.min(2048, Math.round(targetWidth)))
+      : Math.max(1, Math.min(2048, Math.round(baseW * clampedFactor)))
+  const dstHeight =
+    targetHeight !== null && targetHeight !== undefined
+      ? Math.max(1, Math.min(2048, Math.round(targetHeight)))
+      : Math.max(1, Math.min(2048, Math.round(baseH * clampedFactor)))
+
+  // 4. Determine world origin (anchored around drawn content center unless explicit corner anchor is set)
+  const baseOriginX =
+    anchorOriginX !== null && anchorOriginX !== undefined
+      ? Math.round(anchorOriginX)
+      : Math.round(contentOriginX + (srcW0 - dstWidth) / 2)
+  const baseOriginY =
+    anchorOriginY !== null && anchorOriginY !== undefined
+      ? Math.round(anchorOriginY)
+      : Math.round(contentOriginY + (srcH0 - dstHeight) / 2)
+
+  const originX = baseOriginX + Math.trunc(dx)
+  const originY = baseOriginY + Math.trunc(dy)
+
+  // 5. Crisp nearest-neighbor resample of drawn pixels & build tight drawn-pixel mask
+  const scaledBuffer = createPixelBuffer(dstWidth, dstHeight)
+  const scaledMask = new Uint8Array(dstWidth * dstHeight)
+
+  for (let py = 0; py < dstHeight; py++) {
+    const sy = Math.min(
+      baseH - 1,
+      Math.max(0, Math.floor(((py + 0.5) * baseH) / dstHeight))
+    )
+    for (let px = 0; px < dstWidth; px++) {
+      const sx = Math.min(
+        baseW - 1,
+        Math.max(0, Math.floor(((px + 0.5) * baseW) / dstWidth))
+      )
+      const val = workingBuf[sy * baseW + sx]!
+      if (val === TRANSPARENT_INDEX) continue
+      const dIdx = py * dstWidth + px
+      scaledBuffer[dIdx] = val
+      scaledMask[dIdx] = 1
+    }
+  }
+
+  const nextWorldSelection: WorldSelectionMask = {
+    originX,
+    originY,
+    width: dstWidth,
+    height: dstHeight,
+    mask: scaledMask,
+  }
+
+  return {
+    scaledBuffer,
+    dstWidth,
+    dstHeight,
+    originX,
+    originY,
+    nextWorldSelection,
+  }
+}
+
+/**
+ * Computes scaled 1-byte Indexed Color drawn pixels & `WorldSelectionMask` from an extracted
+ * selection buffer (`extractedBuffer`, `ws`) by cropping strictly to the non-transparent drawn pixels
+ * inside `ws` and scaling those drawn pixels around their own center via nearest-neighbor!
+ */
+export function computeScaledSelectionPlacement(
+  extractedBuffer: Uint8Array,
+  ws: WorldSelectionMask,
+  scaleFactor: number,
+  dx = 0,
+  dy = 0
+): {
+  scaledBuffer: Uint8Array
+  dstWidth: number
+  dstHeight: number
+  originX: number
+  originY: number
+  nextWorldSelection: WorldSelectionMask
+} {
+  let minSx = ws.width
+  let minSy = ws.height
+  let maxSx = -1
+  let maxSy = -1
+  for (let sy = 0; sy < ws.height; sy++) {
+    for (let sx = 0; sx < ws.width; sx++) {
+      const idx = sy * ws.width + sx
+      if (ws.mask[idx] !== 0 && extractedBuffer[idx] !== TRANSPARENT_INDEX) {
+        if (sx < minSx) minSx = sx
+        if (sx > maxSx) maxSx = sx
+        if (sy < minSy) minSy = sy
+        if (sy > maxSy) maxSy = sy
+      }
+    }
+  }
+
+  // If no non-transparent drawn pixels exist inside `ws`, NEVER grow or shrink the empty selection mask!
+  if (maxSx < minSx || maxSy < minSy) {
+    const shifted = shiftWorldSelectionMask(ws, dx, dy)
+    return {
+      scaledBuffer: createPixelBuffer(ws.width, ws.height),
+      dstWidth: ws.width,
+      dstHeight: ws.height,
+      originX: shifted.originX,
+      originY: shifted.originY,
+      nextWorldSelection: shifted,
+    }
+  }
+
+  const contentW = maxSx - minSx + 1
+  const contentH = maxSy - minSy + 1
+  const contentBuf = createPixelBuffer(contentW, contentH)
+  for (let cy = 0; cy < contentH; cy++) {
+    const sy = minSy + cy
+    for (let cx = 0; cx < contentW; cx++) {
+      const sx = minSx + cx
+      const sIdx = sy * ws.width + sx
+      if (ws.mask[sIdx] !== 0 && extractedBuffer[sIdx] !== TRANSPARENT_INDEX) {
+        contentBuf[cy * contentW + cx] = extractedBuffer[sIdx]!
+      }
+    }
+  }
+
+  return computeTransformedSelectionContent({
+    contentBuffer: contentBuf,
+    contentOriginX: ws.originX + minSx,
+    contentOriginY: ws.originY + minSy,
+    contentWidth: contentW,
+    contentHeight: contentH,
+    scaleFactor,
+    dx,
+    dy,
+  })
+}
+
+/**
+ * Crisp nearest-neighbor scaling of ONLY the actually drawn non-transparent pixels (`!== TRANSPARENT_INDEX`)
+ * inside `ws` on `layer` ("Scale Selection Content / Transform Selected Pixels", NOT "Grow Selection").
+ * Anchored around the drawn pixel content's own center so even if the user dragged a huge selection box
+ * around a small sprite, the sprite itself scales cleanly in place and empty selection masks NEVER grow!
+ */
+export function scaleWorldSelectionOnLayer(
+  layer: LayerRuntime,
+  ws: WorldSelectionMask,
+  scaleFactor: number
+): { nextLayer: LayerRuntime; nextWorldSelection: WorldSelectionMask } | null {
+  if (!hasAnySelectedWorldPixel(ws)) return null
+  const extracted = extractSelectedDrawnContentFromLayer(layer, ws)
+  if (!extracted.hasDrawnPixels) return null
+
+  const clampedFactor = Math.max(0.1, Math.min(16, scaleFactor))
+  const dstW = Math.max(1, Math.min(2048, Math.round(extracted.contentWidth * clampedFactor)))
+  const dstH = Math.max(1, Math.min(2048, Math.round(extracted.contentHeight * clampedFactor)))
+  if (dstW === extracted.contentWidth && dstH === extracted.contentHeight) return null
+
+  const placement = computeTransformedSelectionContent({
+    contentBuffer: extracted.contentBuffer,
+    contentOriginX: extracted.contentOriginX,
+    contentOriginY: extracted.contentOriginY,
+    contentWidth: extracted.contentWidth,
+    contentHeight: extracted.contentHeight,
+    scaleFactor: clampedFactor,
+  })
+  const nextLayer = stampBufferIntoLayerWorld(
+    extracted.clearedLayer,
+    placement.scaledBuffer,
+    placement.dstWidth,
+    placement.dstHeight,
+    placement.originX,
+    placement.originY
+  )
+  return { nextLayer, nextWorldSelection: placement.nextWorldSelection }
+}
+
 export function createSelectionMask(width: number, height: number): Uint8Array {
   return new Uint8Array(width * height)
 }

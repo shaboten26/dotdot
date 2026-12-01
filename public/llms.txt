@@ -1,0 +1,48 @@
+# dotdot - Pixel Art Studio
+
+> スマートフォン・タブレット・PCのブラウザーから登録不要・無料で使えるドット絵・ピクセルアニメーション制作スタジオ。IndexedDBによる端末内自動保存とオフラインPWAに対応。
+
+## Official Links
+- Web App (Studio): https://dotdot.shaboten.workers.dev/
+- Product Overview (/about/): https://dotdot.shaboten.workers.dev/about/
+- GitHub Repository: https://github.com/shaboten26/dotdot
+- README: https://github.com/shaboten26/dotdot/blob/main/README.md
+
+## Overview
+dotdot は、スマートフォンでの親指操作と、PCでのキーボードショートカット・ドック/フローティングパネル操作の両方に最適化されたドット絵・ピクセルアニメーション制作Webアプリ（PWA）です。アカウント登録やログインは不要で、ブラウザーを開くだけで制作を始められます。
+
+## Main Features
+- キャンバスサイズ: 1×1px 〜 最大 512×512px（255色インデックスカラー + 透明スロット）
+- スマートフォン向けUI: 仮想ドットカーソルと下部「描く」ボタンによる指で隠れない精密描画
+- PC向けUI: 右ドック / 左ドック / フローティング自由配置パネル、カスタマイズ可能なキーボードショートカット
+- レイヤー管理: 最大100レイヤー、レイヤーグループ（フォルダ階層）、クリッピングマスク、8種類の合成モード、複数レイヤー一括移動・複製・結合
+- アニメーション制作: マルチフレームタイムライン、フレームごとのミリ秒（ms）設定、リンクセル、アニメーションタグ（区間再生・書き出し）、マルチステップ・オニオンスキン
+- 描画・選択ツール: ペン（ピクセルパーフェクト・8段階ディザ・スタンプパターン）、消しゴム、塗りつぶし（線形/円形グラデーション対応）、直線・ベジェ曲線、矩形・楕円変形、選択ツール（同色・矩形・楕円、画面外画素を保持する移動、0.5x/2x/3x/4xニアレストネイバー拡大縮小、反転、パレット色による縁取り）
+- パレット編集・色分析: HSVカラーホイール・RGB・HEX編集、2色間グラデーション中間色生成、明暗・補色提案、CIELAB色空間による使用色分析、タイムライン全体の色一括置換、Lospecパレット読み込み
+- 補助機能・カメラ取り込み: 左右/上下/4方向対称描画、3×3 / 5×5 タイルプレビュー、シームレス端折り返し、WebGPUリアルタイムカメラドット絵化、Undo / Redo
+
+## Supported Environments
+- Modern Web Browsers (Chrome, Safari, Edge, Firefox on iOS, iPadOS, Android, macOS, Windows, Linux)
+- Installable Progressive Web App (PWA) with offline Service Worker support
+
+## File Formats
+### Import (読み込み対応)
+- `.dotdot`: 独自プロジェクト形式（レイヤー・レイヤーグループ・タイムライン・タグ・パレット・Undo/Redo履歴を保持）
+- `.ase` / `.aseprite`: Aseprite形式（レイヤー・フレーム・リンクセル・パレット読み込み）
+- `.png`: 静止画PNG（dotdot出力メタデータからの元解像度復元・パレット抽出に対応）
+- `.gif`: アニメーションGIF / 静止画GIF（フレーム分解・元解像度推定復元に対応）
+- 環境パック `.zip`: 全作品・パレットライブラリ・スタンプ・アプリ設定の一括バックアップ復元
+
+### Export (書き出し対応)
+- プロジェクト形式: `.dotdot`、`.aseprite`
+- 静止画形式: PNG（整数倍ニアレストネイバー拡大・最大4000px）、PSD（レイヤー構造保持）、SVG（ベクター矩形）、WebP、JPEG、BMP、ICO
+- アニメーション・連番形式: GIF、APNG、WebM、MP4、Animated SVG、スプライトシート（PNG + JSONメタデータ）、連番PNG ZIP
+- バックアップ形式: 環境パック `.zip`
+
+## Storage, Sharing & Privacy
+- ローカル保存: 作品・パレット・設定はすべて端末ブラウザー内の IndexedDB に保存されます。運営サーバーへ作品データがアップロード・保存されることはありません。
+- デバイス間共有 (WebRTC): QRコードまたはルームコードを用いた1対1のP2Pデータチャネル転送に対応。シグナリング（Cloudflare Durable Objects）は接続確立のみを仲介し、作品データはサーバーを通過・保存しません。
+- ネットワーク通信について: オフラインでも描画・保存が可能ですが、オンライン時はアクセス統計のための Cloudflare Web Analytics ビーコン送信、任意操作による Lospec API からのパレット取得、WebRTC接続確立時のシグナリング通信が行われます。
+
+## License
+- Application Source Code: Released on GitHub (https://github.com/shaboten26/dotdot); third-party open-source dependencies (React, Lucide/custom pixel icons, DotGothic16 SIL OFL, gifenc MIT, mediabunny MPL-2.0, etc.) are documented in the in-app OSS license viewer and repository.

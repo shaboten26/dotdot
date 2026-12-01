@@ -150,6 +150,7 @@ export function SettingsPage() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [legalTab, setLegalTab] = useState<LegalDocTab | null>(null)
   const [compareProject, setCompareProject] = useState<ProjectRecord | null>(null)
+  const [exportingEnvPack, setExportingEnvPack] = useState(false)
 
   const refreshStorage = useCallback(async () => {
     const info = await getStorageStatus()
@@ -202,19 +203,32 @@ export function SettingsPage() {
   }
 
   const handleExportEnvPack = async () => {
-    const zipBytes = await exportEnvironmentPackZip()
-    const blob = new Blob([zipBytes.slice().buffer], { type: 'application/zip' })
-    const url = URL.createObjectURL(blob)
-    const dateStr = new Date().toISOString().slice(0, 10)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `dotdot-environment-pack-${dateStr}.zip`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 2000)
-    await markEnvPackExported()
-    showToast(t('toastExportedZip'), 'success')
+    if (exportingEnvPack) return
+    setExportingEnvPack(true)
+    try {
+      await new Promise<void>((resolve) => {
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => window.setTimeout(resolve, 0))
+        } else {
+          setTimeout(resolve, 0)
+        }
+      })
+      const zipBytes = await exportEnvironmentPackZip()
+      const blob = new Blob([zipBytes.slice().buffer], { type: 'application/zip' })
+      const url = URL.createObjectURL(blob)
+      const dateStr = new Date().toISOString().slice(0, 10)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `dotdot-environment-pack-${dateStr}.zip`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      await markEnvPackExported()
+      showToast(t('toastExportedZip'), 'success')
+    } finally {
+      setExportingEnvPack(false)
+    }
   }
 
   const handleFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1510,15 +1524,30 @@ export function SettingsPage() {
               </span>
             </div>
 
+            {exportingEnvPack && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-primary)] text-xs font-bold flex items-center gap-2"
+                data-testid="envpack-exporting-banner"
+              >
+                <PixelIcon name="clock" size={14} />
+                <span>{t('exportingStatusLabel')}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
+                disabled={exportingEnvPack}
                 onClick={() => void handleExportEnvPack()}
                 className="min-h-[48px] px-4 pixel-btn pixel-btn-active text-xs font-bold flex items-center justify-center gap-2"
                 data-testid="export-envpack-btn"
               >
-                <PixelIcon name="download" size={16} />
-                <span>{t('exportEnvPackBtn')}</span>
+                <PixelIcon name={exportingEnvPack ? 'clock' : 'download'} size={16} />
+                <span>
+                  {exportingEnvPack ? t('exportingStatusLabel') : t('exportEnvPackBtn')}
+                </span>
               </button>
 
               <button
@@ -1581,7 +1610,7 @@ export function SettingsPage() {
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[var(--border-subtle)]">
+            <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -1594,6 +1623,15 @@ export function SettingsPage() {
                 <PixelIcon name="sparkle" size={14} className="shrink-0" />
                 <span className="truncate min-w-0">{t('tutorialRestartBtn')}</span>
               </button>
+
+              <a
+                href="/about/"
+                className="w-full sm:w-auto min-h-[40px] px-3.5 pixel-btn text-xs font-bold flex items-center justify-center gap-1.5 max-w-full overflow-hidden"
+                data-testid="settings-about-link"
+              >
+                <PixelIcon name="doc" size={14} className="shrink-0" />
+                <span className="truncate min-w-0">{t('aboutLinkLabel')}</span>
+              </a>
             </div>
 
             <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">

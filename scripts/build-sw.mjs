@@ -63,13 +63,32 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
-  // SPA Navigation fallback: serve cached /index.html offline for /editor/*, /project/*, /settings, /
+  // Static public page /about/ vs SPA Navigation fallback (/index.html)
   if (req.mode === 'navigate') {
+    if (url.pathname === '/about' || url.pathname.startsWith('/about/')) {
+      event.respondWith(
+        fetch(req)
+          .then((res) => {
+            if (res && res.status === 200) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put('/about/index.html', copy));
+            }
+            return res;
+          })
+          .catch(() =>
+            caches.match('/about/index.html').then((cached) => cached || caches.match('/about/'))
+          )
+      );
+      return;
+    }
+
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+          }
           return res;
         })
         .catch(() => caches.match('/index.html').then((cached) => cached || caches.match('/')))

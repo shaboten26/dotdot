@@ -155,21 +155,34 @@ export function ExportSpriteSheetModal({
 
   const safeBaseName =
     projectName.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'dotdot-sheet'
+  const [exportingSheet, setExportingSheet] = useState(false)
 
-  const handleDownloadPng = () => {
-    if (!sheetResult) return
-    const blob = new Blob([sheetResult.pngBytes.slice().buffer], {
-      type: 'image/png',
-    })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${safeBaseName}_sheet_${sheetResult.sheetWidth}x${sheetResult.sheetHeight}.png`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 2000)
-    onExportedPng?.()
+  const handleDownloadPng = async () => {
+    if (!sheetResult || exportingSheet) return
+    setExportingSheet(true)
+    try {
+      await new Promise<void>((resolve) => {
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => window.setTimeout(resolve, 0))
+        } else {
+          setTimeout(resolve, 0)
+        }
+      })
+      const blob = new Blob([sheetResult.pngBytes.slice().buffer], {
+        type: 'image/png',
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${safeBaseName}_sheet_${sheetResult.sheetWidth}x${sheetResult.sheetHeight}.png`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      onExportedPng?.()
+    } finally {
+      setExportingSheet(false)
+    }
   }
 
   const handleDownloadJson = () => {
@@ -440,16 +453,31 @@ export function ExportSpriteSheetModal({
           </div>
         )}
 
+        {exportingSheet && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-primary)] text-xs font-bold flex items-center gap-2"
+            data-testid="sprite-sheet-exporting-banner"
+          >
+            <PixelIcon name="clock" size={14} />
+            <span>{t('exportingStatusLabel')}</span>
+          </div>
+        )}
+
         {/* Separate Independent PNG & JSON Download Buttons */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
           <button
             type="button"
-            onClick={handleDownloadPng}
+            disabled={exportingSheet}
+            onClick={() => void handleDownloadPng()}
             className="pixel-btn pixel-btn-active min-h-[46px] px-3 text-xs font-bold flex items-center justify-center gap-2"
             data-testid="download-sprite-sheet-png-btn"
           >
-            <PixelIcon name="sheet" size={15} />
-            <span>{t('spriteSheetDownloadPng')}</span>
+            <PixelIcon name={exportingSheet ? 'clock' : 'sheet'} size={15} />
+            <span>
+              {exportingSheet ? t('exportingStatusLabel') : t('spriteSheetDownloadPng')}
+            </span>
           </button>
           <button
             type="button"

@@ -1,4 +1,4 @@
-import { ViewTransition, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, ViewTransition, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
 import type { AppSettings, GalleryTileSize, ProjectRecord } from '../types'
@@ -8,14 +8,31 @@ import { MAX_CANVAS_SIZE, MIN_CANVAS_SIZE } from '../engine/pixelBuffer'
 import { useApp } from '../state/AppContext'
 import { useI18n } from '../i18n/I18nContext'
 import { Modal } from '../components/common/Modal'
-import { UnifiedImportModal } from '../components/common/UnifiedImportModal'
-import { CameraCaptureModal } from '../components/common/CameraCaptureModal'
-import { WebRtcShareModal } from '../components/common/WebRtcShareModal'
-import { WebRtcSyncModal } from '../components/common/WebRtcSyncModal'
 import {
   TutorialGuideCard,
 } from '../components/common/TutorialGuideCard'
 import { parseRtcInviteInput } from '../webrtc/peerSession'
+
+const UnifiedImportModal = lazy(() =>
+  import('../components/common/UnifiedImportModal').then((m) => ({
+    default: m.UnifiedImportModal,
+  }))
+)
+const CameraCaptureModal = lazy(() =>
+  import('../components/common/CameraCaptureModal').then((m) => ({
+    default: m.CameraCaptureModal,
+  }))
+)
+const WebRtcShareModal = lazy(() =>
+  import('../components/common/WebRtcShareModal').then((m) => ({
+    default: m.WebRtcShareModal,
+  }))
+)
+const WebRtcSyncModal = lazy(() =>
+  import('../components/common/WebRtcSyncModal').then((m) => ({
+    default: m.WebRtcSyncModal,
+  }))
+)
 import {
   PixelEmptyCanvasArt,
   PixelIcon,
@@ -606,6 +623,15 @@ export function GalleryPage() {
                 <PixelIcon name="devices" size={15} className="shrink-0" />
                 <span className="truncate">{t('rtcDeviceSyncBtn')}</span>
               </button>
+
+              <a
+                href="/about/"
+                className="text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-4 inline-flex items-center gap-1 mt-1"
+                data-testid="empty-gallery-about-link"
+              >
+                <PixelIcon name="doc" size={13} className="shrink-0" />
+                <span>{t('aboutLinkLabel')}</span>
+              </a>
             </div>
           </main>
         ) : (
@@ -738,6 +764,16 @@ export function GalleryPage() {
                     </motion.div>
                   )
                 })}
+              </div>
+              <div className="mt-6 pt-3 border-t border-[var(--border-subtle)] flex justify-center">
+                <a
+                  href="/about/"
+                  className="text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-4 inline-flex items-center gap-1.5"
+                  data-testid="gallery-footer-about-link"
+                >
+                  <PixelIcon name="doc" size={13} className="shrink-0" />
+                  <span>{t('aboutLinkLabel')}</span>
+                </a>
               </div>
             </main>
           </>
@@ -967,62 +1003,78 @@ export function GalleryPage() {
           />
         )}
 
-        <UnifiedImportModal
-          open={importModalOpen}
-          onClose={() => setImportModalOpen(false)}
-          checkerDark={settings.checkerboardDark}
-          onCreatedProject={async (proj, kind) => {
-            await refreshProjects()
-            if (kind === 'gif') {
-              showToast(t('toastImportedGif'), 'success')
-            } else if (kind === 'aseprite') {
-              showToast(t('toastImportedAseprite'), 'success')
-            } else if (kind === 'dotdot') {
-              showToast('.dotdot ファイルを読み込みました', 'success')
-            } else {
-              showToast(t('importPngSuccessProject'), 'success')
-            }
-            vtNavigate(`/editor/${proj.id}`)
-          }}
-          onError={(msg) => showToast(msg, 'error')}
-        />
+        {importModalOpen && (
+          <Suspense fallback={null}>
+            <UnifiedImportModal
+              open={importModalOpen}
+              onClose={() => setImportModalOpen(false)}
+              checkerDark={settings.checkerboardDark}
+              onCreatedProject={async (proj, kind) => {
+                await refreshProjects()
+                if (kind === 'gif') {
+                  showToast(t('toastImportedGif'), 'success')
+                } else if (kind === 'aseprite') {
+                  showToast(t('toastImportedAseprite'), 'success')
+                } else if (kind === 'dotdot') {
+                  showToast('.dotdot ファイルを読み込みました', 'success')
+                } else {
+                  showToast(t('importPngSuccessProject'), 'success')
+                }
+                vtNavigate(`/editor/${proj.id}`)
+              }}
+              onError={(msg) => showToast(msg, 'error')}
+            />
+          </Suspense>
+        )}
 
-        <CameraCaptureModal
-          open={cameraCaptureOpen}
-          onClose={() => setCameraCaptureOpen(false)}
-          palettes={palettes}
-          checkerDark={settings.checkerboardDark}
-          onCreatedProject={async (proj) => {
-            await refreshProjects()
-            showToast(t('toastCapturedCameraArtwork'), 'success')
-            vtNavigate(`/editor/${proj.id}`)
-          }}
-          onError={(msg) => showToast(msg, 'error')}
-        />
+        {cameraCaptureOpen && (
+          <Suspense fallback={null}>
+            <CameraCaptureModal
+              open={cameraCaptureOpen}
+              onClose={() => setCameraCaptureOpen(false)}
+              palettes={palettes}
+              checkerDark={settings.checkerboardDark}
+              onCreatedProject={async (proj) => {
+                await refreshProjects()
+                showToast(t('toastCapturedCameraArtwork'), 'success')
+                vtNavigate(`/editor/${proj.id}`)
+              }}
+              onError={(msg) => showToast(msg, 'error')}
+            />
+          </Suspense>
+        )}
 
-        <WebRtcSyncModal
-          open={webrtcSyncOpen}
-          onClose={() => {
-            setWebrtcSyncOpen(false)
-            setWebrtcSyncJoinRoomId(null)
-          }}
-          initialJoinRoomId={webrtcSyncJoinRoomId}
-          onOpenProject={(pid) => {
-            void updateSettings({ activeProjectId: pid })
-            vtNavigate(`/project/${pid}`)
-          }}
-        />
+        {webrtcSyncOpen && (
+          <Suspense fallback={null}>
+            <WebRtcSyncModal
+              open={webrtcSyncOpen}
+              onClose={() => {
+                setWebrtcSyncOpen(false)
+                setWebrtcSyncJoinRoomId(null)
+              }}
+              initialJoinRoomId={webrtcSyncJoinRoomId}
+              onOpenProject={(pid) => {
+                void updateSettings({ activeProjectId: pid })
+                vtNavigate(`/project/${pid}`)
+              }}
+            />
+          </Suspense>
+        )}
 
-        <WebRtcShareModal
-          open={Boolean(webrtcReceiveRoomId)}
-          onClose={() => setWebrtcReceiveRoomId(null)}
-          role="receiver"
-          initialRoomId={webrtcReceiveRoomId ?? undefined}
-          onOpenReceivedProject={(proj) => {
-            void updateSettings({ activeProjectId: proj.id })
-            vtNavigate(`/project/${proj.id}`)
-          }}
-        />
+        {webrtcReceiveRoomId && (
+          <Suspense fallback={null}>
+            <WebRtcShareModal
+              open={Boolean(webrtcReceiveRoomId)}
+              onClose={() => setWebrtcReceiveRoomId(null)}
+              role="receiver"
+              initialRoomId={webrtcReceiveRoomId ?? undefined}
+              onOpenReceivedProject={(proj) => {
+                void updateSettings({ activeProjectId: proj.id })
+                vtNavigate(`/project/${proj.id}`)
+              }}
+            />
+          </Suspense>
+        )}
       </div>
     </ViewTransition>
   )

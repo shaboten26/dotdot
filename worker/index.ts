@@ -51,6 +51,12 @@ export default {
       return Response.json({ error: 'Not found' }, { status: 404 })
     }
 
+    if (url.pathname === '/about') {
+      const redirectUrl = new URL(request.url)
+      redirectUrl.pathname = '/about/'
+      return Response.redirect(redirectUrl.toString(), 301)
+    }
+
     return env.ASSETS.fetch(request)
   },
 }

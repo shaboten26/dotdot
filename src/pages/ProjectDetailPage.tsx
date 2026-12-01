@@ -715,6 +715,7 @@ export function ProjectDetailPage() {
             <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
               <button
                 type="button"
+                disabled={!timeline || layers.length === 0}
                 onClick={() => setExportOpen(true)}
                 className="min-h-[48px] px-2.5 pixel-btn pixel-btn-teal text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 min-w-0"
                 data-testid="detail-export-btn"

@@ -27,6 +27,17 @@ import { Modal } from './Modal'
 import { PixelIcon } from './PixelIcon'
 import { useI18n } from '../../i18n/I18nContext'
 
+function yieldForUiPaint(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve()
+  return new Promise((resolve) => {
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => window.setTimeout(resolve, 0))
+    } else {
+      window.setTimeout(resolve, 0)
+    }
+  })
+}
+
 function formatAseWarning(item: AsepriteWarningItem): string {
   switch (item.code) {
     case 'layer-groups-flattened':
@@ -319,6 +330,7 @@ export function ExportAsepriteModal({
   onExported,
 }: ExportAsepriteModalProps) {
   const { t } = useI18n()
+  const [exporting, setExporting] = useState(false)
 
   const encoded = useMemo(() => {
     if (!open || width <= 0 || height <= 0) return null
@@ -351,21 +363,27 @@ export function ExportAsepriteModal({
   const safeBaseName =
     projectName.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'dotdot-artwork'
 
-  const handleDownload = () => {
-    if (!encoded) return
-    const blob = new Blob([encoded.bytes.slice().buffer], {
-      type: 'application/octet-stream',
-    })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${safeBaseName}.aseprite`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 2000)
-    onExported?.()
-    onClose()
+  const handleDownload = async () => {
+    if (!encoded || exporting) return
+    setExporting(true)
+    try {
+      await yieldForUiPaint()
+      const blob = new Blob([encoded.bytes.slice().buffer], {
+        type: 'application/octet-stream',
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${safeBaseName}.aseprite`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      onExported?.()
+      onClose()
+    } finally {
+      setExporting(false)
+    }
   }
 
   return (
@@ -411,14 +429,27 @@ export function ExportAsepriteModal({
           </div>
         )}
 
+        {exporting && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-primary)] text-xs font-bold flex items-center gap-2"
+            data-testid="export-aseprite-progress"
+          >
+            <PixelIcon name="clock" size={14} />
+            <span>{t('exportingStatusLabel')}</span>
+          </div>
+        )}
+
         <button
           type="button"
-          onClick={handleDownload}
+          disabled={exporting}
+          onClick={() => void handleDownload()}
           className="w-full pixel-btn pixel-btn-active min-h-[46px] px-4 text-xs sm:text-sm font-bold flex items-center justify-center gap-2"
           data-testid="download-aseprite-btn"
         >
-          <PixelIcon name="aseprite" size={15} />
-          <span>{t('asepriteDownloadBtn')}</span>
+          <PixelIcon name={exporting ? 'clock' : 'aseprite'} size={15} />
+          <span>{exporting ? t('exportingStatusLabel') : t('asepriteDownloadBtn')}</span>
         </button>
       </div>
     </Modal>
@@ -534,6 +565,7 @@ export function ExportDotdotModal({
     if (busy) return
     setBusy(true)
     try {
+      await yieldForUiPaint()
       const dotBytes = await buildDotdotBytes()
       const blob = new Blob([dotBytes.slice().buffer], {
         type: 'application/octet-stream',
@@ -561,6 +593,7 @@ export function ExportDotdotModal({
     if (busy) return
     setBusy(true)
     try {
+      await yieldForUiPaint()
       const dotBytes = await buildDotdotBytes()
       const blob = new Blob([dotBytes.slice().buffer], {
         type: 'application/octet-stream',
@@ -652,6 +685,23 @@ export function ExportDotdotModal({
           </div>
         )}
 
+        {busy && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-primary)] space-y-1 text-xs"
+            data-testid="export-dotdot-progress"
+          >
+            <div className="font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
+              <PixelIcon name="clock" size={14} />
+              <span>{t('exportingStatusLabel')}</span>
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+              {t('exportingStatusHint')}
+            </p>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
           <button
             type="button"
@@ -660,8 +710,10 @@ export function ExportDotdotModal({
             className="pixel-btn pixel-btn-active min-h-[46px] px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 min-w-0"
             data-testid="download-dotdot-btn"
           >
-            <PixelIcon name="download" size={15} />
-            <span className="truncate">{t('dotdotDownloadBtn')}</span>
+            <PixelIcon name={busy ? 'clock' : 'download'} size={15} />
+            <span className="truncate">
+              {busy ? t('exportingStatusLabel') : t('dotdotDownloadBtn')}
+            </span>
           </button>
 
           <button
@@ -671,8 +723,10 @@ export function ExportDotdotModal({
             className="pixel-btn pixel-btn-teal min-h-[46px] px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 min-w-0"
             data-testid="share-dotdot-btn"
           >
-            <PixelIcon name="share" size={15} />
-            <span className="truncate">{t('exportShareFileBtn')}</span>
+            <PixelIcon name={busy ? 'clock' : 'share'} size={15} />
+            <span className="truncate">
+              {busy ? t('exportingStatusLabel') : t('exportShareFileBtn')}
+            </span>
           </button>
         </div>
       </div>

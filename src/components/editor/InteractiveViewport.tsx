@@ -105,6 +105,55 @@ interface InteractiveViewportProps {
   onDoubleTapEyedropper: () => void
   onMoveFloatingShape: (dx: number, dy: number) => void
   onUpdateMoveOffset: (dx: number, dy: number) => void
+  onResizeSelectionByCorner?: (params: {
+    targetWidth: number
+    targetHeight: number
+    anchorOriginX: number
+    anchorOriginY: number
+  }) => void
+}
+
+function computeSelectionContentBox(sess: ActiveMoveSession): {
+  left: number
+  top: number
+  width: number
+  height: number
+  baseW: number
+  baseH: number
+} | null {
+  if (sess.mode !== 'selection' || !sess.hasDrawnPixels) return null
+  const srcW0 = Math.max(1, Math.trunc(sess.contentWidth ?? sess.extractedWidth))
+  const srcH0 = Math.max(1, Math.trunc(sess.contentHeight ?? sess.extractedHeight))
+  const turns = (((sess.quarterTurns ?? 0) % 4) + 4) % 4
+  const baseW = turns % 2 === 1 ? srcH0 : srcW0
+  const baseH = turns % 2 === 1 ? srcW0 : srcH0
+  const factor = Math.max(0.1, Math.min(16, (sess.scalePercent ?? 100) / 100))
+  const dstW =
+    sess.targetWidth !== null && sess.targetWidth !== undefined
+      ? Math.max(1, Math.min(2048, Math.round(sess.targetWidth)))
+      : Math.max(1, Math.min(2048, Math.round(baseW * factor)))
+  const dstH =
+    sess.targetHeight !== null && sess.targetHeight !== undefined
+      ? Math.max(1, Math.min(2048, Math.round(sess.targetHeight)))
+      : Math.max(1, Math.min(2048, Math.round(baseH * factor)))
+  const cOx = sess.contentOriginX ?? sess.extractedOriginX
+  const cOy = sess.contentOriginY ?? sess.extractedOriginY
+  const baseOx =
+    sess.anchorOriginX !== null && sess.anchorOriginX !== undefined
+      ? Math.round(sess.anchorOriginX)
+      : Math.round(cOx + (srcW0 - dstW) / 2)
+  const baseOy =
+    sess.anchorOriginY !== null && sess.anchorOriginY !== undefined
+      ? Math.round(sess.anchorOriginY)
+      : Math.round(cOy + (srcH0 - dstH) / 2)
+  return {
+    left: baseOx + Math.trunc(sess.dx),
+    top: baseOy + Math.trunc(sess.dy),
+    width: dstW,
+    height: dstH,
+    baseW,
+    baseH,
+  }
 }
 
 interface ActivePointerInfo {
@@ -320,6 +369,7 @@ export function InteractiveViewport({
   onDoubleTapEyedropper,
   onMoveFloatingShape,
   onUpdateMoveOffset,
+  onResizeSelectionByCorner,
 }: InteractiveViewportProps) {
   const { reducedMotion } = useApp()
   const { t } = useI18n()
@@ -415,6 +465,7 @@ export function InteractiveViewport({
       | 'pan'
       | 'floating-drag'
       | 'move-session-drag'
+      | 'selection-corner-resize'
     startVx: number
     startVy: number
     lastVx: number
@@ -424,6 +475,11 @@ export function InteractiveViewport({
     hadMultiTouch: boolean
     accumFloatX: number
     accumFloatY: number
+    corner?: 'nw' | 'ne' | 'sw' | 'se'
+    fixedEdgeX?: number
+    fixedEdgeY?: number
+    baseRatioW?: number
+    baseRatioH?: number
   } | null>(null)
 
   /**
@@ -1005,6 +1061,34 @@ export function InteractiveViewport({
       ctx.restore()
     }
 
+    // 5b. Selection Drawn-Content Transform Frame & Optional 4-Corner Resize Handles (`タッチで変形`)
+    if (moveSession && moveSession.mode === 'selection' && moveSession.hasDrawnPixels) {
+      const cBox = computeSelectionContentBox(moveSession)
+      if (cBox) {
+        const [bx0, bx1] = pixelSpanX(cBox.left, cBox.width)
+        const [by0, by1] = pixelSpanY(cBox.top, cBox.height)
+        const bw = bx1 - bx0
+        const bh = by1 - by0
+
+        ctx.save()
+        ctx.strokeStyle = '#181521'
+        ctx.lineWidth = Math.max(2, Math.round(2.5 * dpr))
+        ctx.strokeRect(bx0, by0, bw, bh)
+        ctx.setLineDash([Math.round(4 * dpr), Math.round(3 * dpr)])
+        ctx.strokeStyle = moveSession.handleResizeEnabled ? '#8476c4' : '#579b91'
+        ctx.lineWidth = Math.max(1.5, Math.round(1.5 * dpr))
+        ctx.strokeRect(bx0, by0, bw, bh)
+        ctx.restore()
+
+        if (moveSession.handleResizeEnabled) {
+          drawPixelHandle(ctx, bx0, by0, '#8476c4', dpr)
+          drawPixelHandle(ctx, bx0 + bw, by0, '#8476c4', dpr)
+          drawPixelHandle(ctx, bx0, by0 + bh, '#8476c4', dpr)
+          drawPixelHandle(ctx, bx0 + bw, by0 + bh, '#8476c4', dpr)
+        }
+      }
+    }
+
     // 6. Floating Shape Transform Pixel Frame & Square Handles
     if (floatingShape) {
       const tf = rasterizeTransformedShape(floatingShape)
@@ -1415,6 +1499,93 @@ export function InteractiveViewport({
 
       if (moveSession) {
         cancelPendingSingleTap()
+        if (
+          moveSession.mode === 'selection' &&
+          moveSession.hasDrawnPixels &&
+          moveSession.handleResizeEnabled &&
+          onResizeSelectionByCorner
+        ) {
+          const cBox = computeSelectionContentBox(moveSession)
+          if (cBox) {
+            const logicalToCssX = (lx: number) =>
+              previewFlipX
+                ? transform.panX + (width - lx) * transform.scale
+                : transform.panX + lx * transform.scale
+            const logicalToCssY = (ly: number) =>
+              previewFlipY
+                ? transform.panY + (height - ly) * transform.scale
+                : transform.panY + ly * transform.scale
+
+            const corners: Array<{
+              id: 'nw' | 'ne' | 'sw' | 'se'
+              sx: number
+              sy: number
+              fixedX: number
+              fixedY: number
+            }> = [
+              {
+                id: 'nw',
+                sx: logicalToCssX(cBox.left),
+                sy: logicalToCssY(cBox.top),
+                fixedX: cBox.left + cBox.width,
+                fixedY: cBox.top + cBox.height,
+              },
+              {
+                id: 'ne',
+                sx: logicalToCssX(cBox.left + cBox.width),
+                sy: logicalToCssY(cBox.top),
+                fixedX: cBox.left,
+                fixedY: cBox.top + cBox.height,
+              },
+              {
+                id: 'sw',
+                sx: logicalToCssX(cBox.left),
+                sy: logicalToCssY(cBox.top + cBox.height),
+                fixedX: cBox.left + cBox.width,
+                fixedY: cBox.top,
+              },
+              {
+                id: 'se',
+                sx: logicalToCssX(cBox.left + cBox.width),
+                sy: logicalToCssY(cBox.top + cBox.height),
+                fixedX: cBox.left,
+                fixedY: cBox.top,
+              },
+            ]
+
+            let bestCorner: (typeof corners)[number] | null = null
+            let bestDist = 20
+            for (const c of corners) {
+              const d = Math.hypot(vx - c.sx, vy - c.sy)
+              if (d <= bestDist) {
+                bestDist = d
+                bestCorner = c
+              }
+            }
+
+            if (bestCorner) {
+              singleGestureRef.current = {
+                pointerId: e.pointerId,
+                mode: 'selection-corner-resize',
+                startVx: vx,
+                startVy: vy,
+                lastVx: vx,
+                lastVy: vy,
+                startCanvasPt: { x: 0, y: 0 },
+                moved: false,
+                hadMultiTouch: false,
+                accumFloatX: 0,
+                accumFloatY: 0,
+                corner: bestCorner.id,
+                fixedEdgeX: bestCorner.fixedX,
+                fixedEdgeY: bestCorner.fixedY,
+                baseRatioW: cBox.baseW,
+                baseRatioH: cBox.baseH,
+              }
+              return
+            }
+          }
+        }
         singleGestureRef.current = {
           pointerId: e.pointerId,
           mode: 'move-session-drag',
@@ -1552,6 +1723,10 @@ export function InteractiveViewport({
       onAbortStroke,
       spacePressed,
       moveSession,
+      onResizeSelectionByCorner,
+      transform,
+      previewFlipX,
+      previewFlipY,
       floatingShape,
       mapScreenToLogicalPixel,
       allowsOutOfBoundsPoint,
@@ -1650,6 +1825,57 @@ export function InteractiveViewport({
 
         const effDxCss = previewFlipX ? -dxCss : dxCss
         const effDyCss = previewFlipY ? -dyCss : dyCss
+
+        if (
+          g.mode === 'selection-corner-resize' &&
+          g.corner &&
+          g.fixedEdgeX !== undefined &&
+          g.fixedEdgeY !== undefined &&
+          onResizeSelectionByCorner
+        ) {
+          const effScale = Math.max(0.5, transform.scale)
+          const rawLogicalX = (vx - transform.panX) / effScale
+          const rawLogicalY = (vy - transform.panY) / effScale
+          const curEdgeX = previewFlipX ? width - rawLogicalX : rawLogicalX
+          const curEdgeY = previewFlipY ? height - rawLogicalY : rawLogicalY
+
+          const movesLeft = g.corner === 'nw' || g.corner === 'sw'
+          const movesTop = g.corner === 'nw' || g.corner === 'ne'
+
+          let newW = Math.max(
+            1,
+            Math.min(
+              2048,
+              Math.round(movesLeft ? g.fixedEdgeX - curEdgeX : curEdgeX - g.fixedEdgeX)
+            )
+          )
+          let newH = Math.max(
+            1,
+            Math.min(
+              2048,
+              Math.round(movesTop ? g.fixedEdgeY - curEdgeY : curEdgeY - g.fixedEdgeY)
+            )
+          )
+
+          if (moveSession?.aspectLock !== false) {
+            const rw = Math.max(1, g.baseRatioW ?? 1)
+            const rh = Math.max(1, g.baseRatioH ?? 1)
+            const scaleCand = Math.max(newW / rw, newH / rh)
+            newW = Math.max(1, Math.min(2048, Math.round(rw * scaleCand)))
+            newH = Math.max(1, Math.min(2048, Math.round(rh * scaleCand)))
+          }
+
+          const anchorX = movesLeft ? g.fixedEdgeX - newW : g.fixedEdgeX
+          const anchorY = movesTop ? g.fixedEdgeY - newH : g.fixedEdgeY
+
+          onResizeSelectionByCorner({
+            targetWidth: newW,
+            targetHeight: newH,
+            anchorOriginX: anchorX,
+            anchorOriginY: anchorY,
+          })
+          return
+        }
 
         if (g.mode === 'move-session-drag') {
           const effScale = Math.max(0.5, transform.scale)

@@ -1,12 +1,23 @@
+import { Suspense, lazy } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { motion } from 'motion/react'
 import { AppProvider, useApp } from './state/AppContext'
 import { ToastContainer } from './components/common/ToastContainer'
 import { IosPwaTopBlurFix } from './components/common/IosPwaTopBlurFix'
-import { EditorPage } from './pages/EditorPage'
+import { PixelLoadingIndicator } from './components/common/PixelIcon'
 import { GalleryPage } from './pages/GalleryPage'
-import { ProjectDetailPage } from './pages/ProjectDetailPage'
-import { SettingsPage } from './pages/SettingsPage'
+
+const EditorPage = lazy(() =>
+  import('./pages/EditorPage').then((m) => ({ default: m.EditorPage }))
+)
+const ProjectDetailPage = lazy(() =>
+  import('./pages/ProjectDetailPage').then((m) => ({
+    default: m.ProjectDetailPage,
+  }))
+)
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+)
 
 /**
  * Computes a coarse route-group key so switching between `/project/a` and `/project/b`
@@ -44,15 +55,23 @@ function AnimatedAppRoutes() {
       }
       className="min-h-dvh w-full"
     >
-      <Routes location={location}>
-        <Route path="/" element={<GalleryPage />} />
-        <Route path="/gallery" element={<Navigate to="/" replace />} />
-        <Route path="/editor" element={<EditorPage />} />
-        <Route path="/editor/:id" element={<EditorPage />} />
-        <Route path="/project/:id" element={<ProjectDetailPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense
+        fallback={
+          <div className="min-h-dvh w-full flex items-center justify-center bg-[var(--bg-app)]">
+            <PixelLoadingIndicator label="Loading..." />
+          </div>
+        }
+      >
+        <Routes location={location}>
+          <Route path="/" element={<GalleryPage />} />
+          <Route path="/gallery" element={<Navigate to="/" replace />} />
+          <Route path="/editor" element={<EditorPage />} />
+          <Route path="/editor/:id" element={<EditorPage />} />
+          <Route path="/project/:id" element={<ProjectDetailPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </motion.div>
   )
 }

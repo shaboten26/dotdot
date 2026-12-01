@@ -532,6 +532,27 @@ export interface ActiveMoveSession {
   initialLayerOffsets: Record<string, { offsetX: number; offsetY: number }>
   dx: number
   dy: number
+  /** Percentage scale (`25 .. 400`, default `100` = 100%) applied to selected drawn pixels via nearest-neighbor */
+  scalePercent?: number
+  /** Tight non-transparent drawn pixel content extracted from within the selection (`1 byte/pixel`) */
+  hasDrawnPixels?: boolean
+  contentBuffer?: Uint8Array | null
+  contentWidth?: number
+  contentHeight?: number
+  contentOriginX?: number
+  contentOriginY?: number
+  /** Optional explicit target dimensions & corner anchor when resizing via canvas 4-corner handles */
+  targetWidth?: number | null
+  targetHeight?: number | null
+  anchorOriginX?: number | null
+  anchorOriginY?: number | null
+  /** Optional non-destructive flip & 90° rotation inside active transform session */
+  flipH?: boolean
+  flipV?: boolean
+  quarterTurns?: number
+  /** dotpict-style "タッチで変形 (4-corner handle drag)" & aspect-ratio lock */
+  handleResizeEnabled?: boolean
+  aspectLock?: boolean
   initialMask: Uint8Array | null
   initialWorldSelection?: WorldSelectionMask | null
   clearedLayer: LayerRuntime | null

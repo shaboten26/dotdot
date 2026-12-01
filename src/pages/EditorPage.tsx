@@ -216,6 +216,13 @@ export function EditorPage() {
   const activeWorkspaceTab: 'tools' | 'frames' = workspaceTab
   const isInlineLayersTabActive =
     activeWorkspaceTab === 'frames' && editor.timeline.frames.length <= 1
+
+  // Reset unapplied ToolDetailPopover scale preview whenever the popover closes
+  useEffect(() => {
+    if (!optionsOpen) {
+      editor.setPopoverPreviewScalePct(100)
+    }
+  }, [optionsOpen, editor.setPopoverPreviewScalePct])
   const isPcLayersPanelVisible =
     isDesktopViewport &&
     pcWorkspace.layersPanel.mode !== 'hidden' &&
@@ -1025,6 +1032,7 @@ export function EditorPage() {
               }}
               onMoveFloatingShape={editor.moveFloatingShape}
               onUpdateMoveOffset={editor.updateActiveMoveOffset}
+              onResizeSelectionByCorner={editor.resizeActiveSelectionByCorner}
             />
           </div>
 
@@ -1312,6 +1320,14 @@ export function EditorPage() {
               <ActiveMoveBar
                 moveSession={editor.moveSession}
                 onMoveStep={editor.updateActiveMoveOffset}
+                onChangeSelectionScale={editor.updateActiveSelectionScale}
+                onFlipSelectionTransform={editor.flipActiveSelectionTransform}
+                onRotateSelectionTransform={editor.rotateActiveSelectionTransform}
+                onToggleHandleResize={editor.toggleActiveSelectionHandleResize}
+                onToggleAspectLock={editor.toggleActiveSelectionAspectLock}
+                onInvertSelectionToTransform={
+                  editor.invertSelectionAndStartTransform
+                }
                 onCommit={editor.commitActiveMove}
                 onCancel={editor.cancelActiveMove}
               />
@@ -1365,9 +1381,13 @@ export function EditorPage() {
                 void updateSettings({ eyedropperDoubleTap: next })
               }
               hasSelection={editor.hasSelection}
+              hasSelectedDrawnPixels={editor.hasSelectedDrawnPixels}
               hasClipboard={editor.clipboard !== null}
+              previewScalePct={editor.popoverPreviewScalePct}
+              onPreviewScaleChange={editor.setPopoverPreviewScalePct}
               onChange={editor.updateToolSettings}
               onStartSelectionMove={() => {
+                setOptionsOpen(false)
                 editor.startSelectionMove()
               }}
               onNudgeSelection={editor.nudgeSelection}
@@ -1382,7 +1402,15 @@ export function EditorPage() {
                 if (editor.pasteClipboardPixels()) showToast(t('toastPasted'))
               }}
               onFlipSelection={editor.flipSelectedPixels}
+              onScaleSelection={(factor) => {
+                if (editor.scaleSelectedPixels(factor)) {
+                  showToast(t('toastScaledSelection'))
+                }
+              }}
               onInvertSelection={editor.invertCurrentSelection}
+              onInvertSelectionToTransform={
+                editor.invertSelectionAndStartTransform
+              }
               onClearSelection={editor.clearCurrentSelection}
             />
           )}

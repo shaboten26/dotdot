@@ -1,6 +1,4 @@
 @import "@fontsource/dotgothic16/400.css";
-@import "@fontsource/silkscreen/400.css";
-@import "@fontsource/silkscreen/700.css";
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -30,28 +28,28 @@
   --bg-elevated: #e8dfed;
   --bg-panel: #fdfaf6;
   --text-primary: #31253d;
-  --text-secondary: #685978;
+  --text-secondary: #5c4d6c;
   --text-on-accent: #fcfaf8;
   --border-pixel: #66547a;
   --border-subtle: #cfc3d8;
   --border-strong: #2d2138;
 
-  --accent-primary: #7b62ad;
-  --accent-primary-hover: #6a529c;
+  --accent-primary: #6e54a3;
+  --accent-primary-hover: #5d4491;
   --accent-primary-fg: #fcfaf8;
-  --accent-primary-border: #4c3975;
+  --accent-primary-border: #46326e;
 
-  --accent-teal: #578a75;
-  --accent-teal-hover: #497864;
+  --accent-teal: #3c705c;
+  --accent-teal-hover: #305c4b;
   --accent-teal-fg: #f7fbf9;
-  --accent-teal-border: #35594a;
+  --accent-teal-border: #254a3c;
 
-  --accent-rose: #be626c;
-  --accent-rose-hover: #aa525c;
+  --accent-rose: #a14651;
+  --accent-rose-hover: #8c3943;
   --accent-rose-fg: #fdf8f8;
-  --accent-rose-border: #78363e;
+  --accent-rose-border: #6b2a32;
 
-  --accent-amber: #bf8744;
+  --accent-amber: #8f6024;
 
   --canvas-well: #dfd6e4;
 
@@ -72,24 +70,24 @@
   --bg-elevated: #f7dfd4;
   --bg-panel: #fffbfa;
   --text-primary: #422624;
-  --text-secondary: #7d5650;
+  --text-secondary: #6e4943;
   --text-on-accent: #fff9f7;
   --border-pixel: #875c55;
   --border-subtle: #e6c5ba;
   --border-strong: #3d201d;
-  --accent-primary: #d46b5c;
-  --accent-primary-hover: #bf594b;
+  --accent-primary: #a34538;
+  --accent-primary-hover: #8f392d;
   --accent-primary-fg: #fff9f7;
-  --accent-primary-border: #8c382c;
-  --accent-teal: #549682;
-  --accent-teal-hover: #45826f;
+  --accent-primary-border: #70291f;
+  --accent-teal: #367562;
+  --accent-teal-hover: #2b6151;
   --accent-teal-fg: #f6fcfa;
-  --accent-teal-border: #2e594c;
-  --accent-rose: #c95376;
-  --accent-rose-hover: #b34264;
+  --accent-teal-border: #214d40;
+  --accent-rose: #a33958;
+  --accent-rose-hover: #8c2d49;
   --accent-rose-fg: #fff8fa;
-  --accent-rose-border: #7d2842;
-  --accent-amber: #cf8f3a;
+  --accent-rose-border: #6b2036;
+  --accent-amber: #99641f;
   --canvas-well: #edd2c7;
 }
 
@@ -99,24 +97,24 @@
   --bg-elevated: #d4e8dc;
   --bg-panel: #f8fcf9;
   --text-primary: #1a332d;
-  --text-secondary: #45695f;
+  --text-secondary: #3b5c53;
   --text-on-accent: #f5fcfa;
   --border-pixel: #426b60;
   --border-subtle: #b2cfc0;
   --border-strong: #142924;
-  --accent-primary: #2d8574;
-  --accent-primary-hover: #237061;
+  --accent-primary: #216b5d;
+  --accent-primary-hover: #19574b;
   --accent-primary-fg: #f5fcfa;
-  --accent-primary-border: #184f44;
-  --accent-teal: #4b7aa8;
-  --accent-teal-hover: #3d6894;
+  --accent-primary-border: #124239;
+  --accent-teal: #36608a;
+  --accent-teal-hover: #2b4f73;
   --accent-teal-fg: #f5f9fc;
-  --accent-teal-border: #274869;
-  --accent-rose: #c45b62;
-  --accent-rose-hover: #ad4a51;
+  --accent-teal-border: #203d59;
+  --accent-rose: #a34047;
+  --accent-rose-hover: #8c3339;
   --accent-rose-fg: #fdf7f7;
-  --accent-rose-border: #7a3035;
-  --accent-amber: #bd8833;
+  --accent-rose-border: #6b252a;
+  --accent-amber: #8c611c;
   --canvas-well: #c5ded0;
 }
 
@@ -126,7 +124,7 @@
   --bg-elevated: #eadbc0;
   --bg-panel: #fcf8ef;
   --text-primary: #2e2118;
-  --text-secondary: #695341;
+  --text-secondary: #5c4736;
   --text-on-accent: #fcf8f2;
   --border-pixel: #73583f;
   --border-subtle: #d1be9d;
@@ -135,15 +133,15 @@
   --accent-primary-hover: #782535;
   --accent-primary-fg: #fcf7f8;
   --accent-primary-border: #541622;
-  --accent-teal: #9e7428;
-  --accent-teal-hover: #87611e;
+  --accent-teal: #755315;
+  --accent-teal-hover: #61430f;
   --accent-teal-fg: #fcfaf5;
-  --accent-teal-border: #593e10;
-  --accent-rose: #b84637;
-  --accent-rose-hover: #9e382b;
+  --accent-teal-border: #4a330a;
+  --accent-rose: #9e382b;
+  --accent-rose-hover: #872d21;
   --accent-rose-fg: #fdf7f6;
-  --accent-rose-border: #6e2218;
-  --accent-amber: #bf7c24;
+  --accent-rose-border: #631e15;
+  --accent-amber: #8c5814;
   --canvas-well: #dfd0b4;
 }
 
@@ -153,24 +151,24 @@
   --bg-elevated: #dce2eb;
   --bg-panel: #f9fafc;
   --text-primary: #1b2432;
-  --text-secondary: #4f5d73;
+  --text-secondary: #465469;
   --text-on-accent: #f7f9fc;
   --border-pixel: #4c5b73;
   --border-subtle: #bcc6d6;
   --border-strong: #151d29;
-  --accent-primary: #3362a8;
-  --accent-primary-hover: #285191;
+  --accent-primary: #2c5899;
+  --accent-primary-hover: #224780;
   --accent-primary-fg: #f7f9fc;
-  --accent-primary-border: #1b3969;
-  --accent-teal: #2a8c8f;
-  --accent-teal-hover: #217678;
+  --accent-primary-border: #183461;
+  --accent-teal: #1e6c6e;
+  --accent-teal-hover: #165759;
   --accent-teal-fg: #f5fbfb;
-  --accent-teal-border: #154f52;
-  --accent-rose: #c44d61;
-  --accent-rose-hover: #ab3d50;
+  --accent-teal-border: #104245;
+  --accent-rose: #a63a4d;
+  --accent-rose-hover: #8f2e3f;
   --accent-rose-fg: #fdf7f8;
-  --accent-rose-border: #782534;
-  --accent-amber: #c7832c;
+  --accent-rose-border: #6b202d;
+  --accent-amber: #945e18;
   --canvas-well: #cfd7e3;
 }
 
@@ -180,24 +178,24 @@
   --bg-elevated: #e8d7be;
   --bg-panel: #fcf7ef;
   --text-primary: #332115;
-  --text-secondary: #6e503b;
+  --text-secondary: #5e4330;
   --text-on-accent: #fcf8f2;
   --border-pixel: #6e4e37;
   --border-subtle: #cfb99b;
   --border-strong: #2b1b10;
-  --accent-primary: #a6522b;
-  --accent-primary-hover: #8f4320;
+  --accent-primary: #944723;
+  --accent-primary-hover: #7d3a1b;
   --accent-primary-fg: #fcf8f5;
-  --accent-primary-border: #612b12;
-  --accent-teal: #417a58;
-  --accent-teal-hover: #346648;
+  --accent-primary-border: #592710;
+  --accent-teal: #346648;
+  --accent-teal-hover: #295239;
   --accent-teal-fg: #f6fbf8;
-  --accent-teal-border: #224731;
-  --accent-rose: #b84747;
-  --accent-rose-hover: #9e3838;
+  --accent-teal-border: #1e3d2a;
+  --accent-rose: #9e3838;
+  --accent-rose-hover: #872d2d;
   --accent-rose-fg: #fdf7f7;
-  --accent-rose-border: #6e2222;
-  --accent-amber: #c48a25;
+  --accent-rose-border: #631e1e;
+  --accent-amber: #8f6114;
   --canvas-well: #dec9ab;
 }
 

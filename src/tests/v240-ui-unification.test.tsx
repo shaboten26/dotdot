@@ -27,8 +27,8 @@ describe('v2.4.x UI Unification, Viewer Solid Background, Tab-Bar Frame Controls
     // Lavender Cream & Dusk Plum retro-cute pixel-art studio palette + strict zero-shadow rule + ViewTransition
     expect(css).toContain('--bg-surface: #faf6f0')
     expect(css).toContain('--bg-surface: #292133')
-    expect(css).toContain('--accent-primary: #7b62ad')
-    expect(css).toContain('--accent-teal: #578a75')
+    expect(css).toContain('--accent-primary: #6e54a3')
+    expect(css).toContain('--accent-teal: #3c705c')
     expect(css).toContain('box-shadow: none !important')
     expect(css).toContain('::view-transition-old(root)')
     expect(css).toContain('::view-transition-new(root)')
