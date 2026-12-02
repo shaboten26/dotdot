@@ -1,3 +1,4 @@
+import { PixelNumberInput } from '../common/PixelNumberInput'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AnimationTag,
@@ -1396,16 +1397,12 @@ export function UnifiedExportModal({
                   <label className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">
                     {t('spriteSheetColumns')}
                   </label>
-                  <input
-                    type="number"
+                  <PixelNumberInput
                     min={1}
                     max={64}
                     value={sheetColumns}
-                    onChange={(e) =>
-                      setSheetColumns(
-                        Math.max(1, Math.min(64, Number(e.target.value) || 1))
-                      )
-                    }
+                    aria-label={t('spriteSheetColumns')}
+                    onChange={setSheetColumns}
                     className="w-full min-h-[32px] px-2 text-xs font-mono font-bold pixel-input"
                   />
                 </div>
@@ -1414,16 +1411,12 @@ export function UnifiedExportModal({
                 <label className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">
                   {t('spriteSheetSpacing')}
                 </label>
-                <input
-                  type="number"
+                <PixelNumberInput
                   min={0}
                   max={64}
                   value={sheetSpacing}
-                  onChange={(e) =>
-                    setSheetSpacing(
-                      Math.max(0, Math.min(64, Number(e.target.value) || 0))
-                    )
-                  }
+                  aria-label={t('spriteSheetSpacing')}
+                  onChange={setSheetSpacing}
                   className="w-full min-h-[32px] px-2 text-xs font-mono font-bold pixel-input"
                 />
               </div>

@@ -1,3 +1,4 @@
+import { PixelNumberInput } from '../components/common/PixelNumberInput'
 import React, { ViewTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import type {
@@ -801,18 +802,14 @@ export function SettingsPage() {
                   <span className="text-xs text-[var(--text-secondary)]">
                     {t('historyCustomCount')}:
                   </span>
-                  <input
-                    type="number"
+                  <PixelNumberInput
                     min={1}
                     max={2000}
                     value={customLimitInput}
-                    onChange={(e) => {
-                      const val = Math.max(1, Math.min(2000, Number(e.target.value) || 1))
-                      setCustomLimitInput(val)
-                      void updateSettings({
-                        historyLimit: val,
-                        historyLimitCustomized: true,
-                      })
+                    aria-label={t('historyCustomCount')}
+                    onChange={(value) => {
+                      setCustomLimitInput(value)
+                      void updateSettings({ historyLimit: value, historyLimitCustomized: true })
                     }}
                     className="w-20 min-h-[36px] px-2 text-xs pixel-input"
                     data-testid="history-custom-input"
@@ -1193,19 +1190,12 @@ export function SettingsPage() {
                   <span className="text-xs font-bold text-[var(--text-secondary)]">
                     {t('spriteSheetTitle')} — {t('spriteSheetSpacing')}
                   </span>
-                  <input
-                    type="number"
+                  <PixelNumberInput
                     min={0}
                     max={64}
                     value={settings.defaultSpriteSheetPadding ?? 0}
-                    onChange={(e) =>
-                      void updateSettings({
-                        defaultSpriteSheetPadding: Math.max(
-                          0,
-                          Math.min(64, Number(e.target.value) || 0)
-                        ),
-                      })
-                    }
+                    aria-label={t('spriteSheetSpacing')}
+                    onChange={(value) => void updateSettings({ defaultSpriteSheetPadding: value })}
                     className="w-20 min-h-[34px] px-2 text-xs font-mono font-bold text-right pixel-input"
                     data-testid="settings-default-sprite-padding"
                   />

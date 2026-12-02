@@ -738,9 +738,11 @@ describe('UX Improvements (Sections 4-1, 4-2, 4-3, 4-4, 4-7)', () => {
     fireEvent.change(screen.getByTestId('new-project-width-input'), {
       target: { value: '16' },
     })
+    fireEvent.blur(screen.getByTestId('new-project-width-input'))
     fireEvent.change(screen.getByTestId('new-project-height-input'), {
       target: { value: '16' },
     })
+    fireEvent.blur(screen.getByTestId('new-project-height-input'))
     fireEvent.click(screen.getByTestId('confirm-create-artwork-btn'))
 
     const drawBtn = await screen.findByTestId('draw-button')
@@ -1144,9 +1146,11 @@ describe('UX Improvements (Sections 4-1, 4-2, 4-3, 4-4, 4-7)', () => {
     fireEvent.change(screen.getByTestId('new-project-width-input'), {
       target: { value: '8' },
     })
+    fireEvent.blur(screen.getByTestId('new-project-width-input'))
     fireEvent.change(screen.getByTestId('new-project-height-input'), {
       target: { value: '8' },
     })
+    fireEvent.blur(screen.getByTestId('new-project-height-input'))
     fireEvent.click(screen.getByTestId('confirm-create-artwork-btn'))
 
     const drawBtn = await screen.findByTestId('draw-button')

@@ -1,3 +1,4 @@
+import { PixelNumberInput } from '../common/PixelNumberInput'
 import { useEffect, useMemo, useState } from 'react'
 import type {
   CelBufferRuntime,
@@ -298,14 +299,12 @@ export function ExportSpriteSheetModal({
               <label className="text-[11px] font-bold text-[var(--text-secondary)] block mb-1">
                 {t('spriteSheetColumns')}
               </label>
-              <input
-                type="number"
+              <PixelNumberInput
                 min={1}
                 max={64}
                 value={columns}
-                onChange={(e) =>
-                  setColumns(Math.max(1, Math.min(64, Number(e.target.value) || 1)))
-                }
+                aria-label={t('spriteSheetColumns')}
+                onChange={setColumns}
                 className="w-full min-h-[34px] px-2 text-xs font-mono font-bold pixel-input"
                 data-testid="sprite-columns-input"
               />
@@ -328,14 +327,12 @@ export function ExportSpriteSheetModal({
             <label className="text-[11px] font-bold text-[var(--text-secondary)] block mb-1">
               {t('spriteSheetSpacing')}
             </label>
-            <input
-              type="number"
+            <PixelNumberInput
               min={0}
               max={64}
               value={spacing}
-              onChange={(e) =>
-                setSpacing(Math.max(0, Math.min(64, Number(e.target.value) || 0)))
-              }
+              aria-label={t('spriteSheetSpacing')}
+              onChange={setSpacing}
               className="w-full min-h-[34px] px-2 text-xs font-mono font-bold pixel-input"
               data-testid="sprite-spacing-input"
             />
@@ -344,14 +341,12 @@ export function ExportSpriteSheetModal({
             <label className="text-[11px] font-bold text-[var(--text-secondary)] block mb-1">
               {t('spriteSheetMargin')}
             </label>
-            <input
-              type="number"
+            <PixelNumberInput
               min={0}
               max={64}
               value={margin}
-              onChange={(e) =>
-                setMargin(Math.max(0, Math.min(64, Number(e.target.value) || 0)))
-              }
+              aria-label={t('spriteSheetMargin')}
+              onChange={setMargin}
               className="w-full min-h-[34px] px-2 text-xs font-mono font-bold pixel-input"
               data-testid="sprite-margin-input"
             />
@@ -400,36 +395,28 @@ export function ExportSpriteSheetModal({
           <div className="grid grid-cols-3 gap-2 text-xs">
             <div>
               <label className="text-[11px] font-bold text-[var(--text-secondary)] block mb-1">
-                From (1..{totalFrames})
+                {t('spriteSheetFirstFrame')} (1–{totalFrames})
               </label>
-              <input
-                type="number"
+              <PixelNumberInput
                 min={1}
                 max={totalFrames}
                 value={fromFrame}
-                onChange={(e) =>
-                  setFromFrame(
-                    Math.max(1, Math.min(totalFrames, Number(e.target.value) || 1))
-                  )
-                }
+                aria-label={t('spriteSheetFirstFrame')}
+                onChange={setFromFrame}
                 className="w-full min-h-[34px] px-2 text-xs font-mono font-bold pixel-input"
                 data-testid="sprite-from-frame"
               />
             </div>
             <div>
               <label className="text-[11px] font-bold text-[var(--text-secondary)] block mb-1">
-                To (1..{totalFrames})
+                {t('spriteSheetLastFrame')} (1–{totalFrames})
               </label>
-              <input
-                type="number"
+              <PixelNumberInput
                 min={1}
                 max={totalFrames}
                 value={toFrame}
-                onChange={(e) =>
-                  setToFrame(
-                    Math.max(1, Math.min(totalFrames, Number(e.target.value) || 1))
-                  )
-                }
+                aria-label={t('spriteSheetLastFrame')}
+                onChange={setToFrame}
                 className="w-full min-h-[34px] px-2 text-xs font-mono font-bold pixel-input"
                 data-testid="sprite-to-frame"
               />

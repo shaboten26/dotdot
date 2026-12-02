@@ -1,3 +1,4 @@
+import { PixelNumberInput } from './PixelNumberInput'
 import { useState } from 'react'
 import { BUILT_IN_CANVAS_PRESETS } from '../../db/database'
 import { MAX_CANVAS_SIZE, MIN_CANVAS_SIZE } from '../../engine/pixelBuffer'
@@ -178,22 +179,22 @@ export function CanvasSizePresetsPicker({
                       data-testid="edit-custom-preset-name"
                     />
                     <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
+                      <PixelNumberInput
                         min={MIN_CANVAS_SIZE}
                         max={MAX_CANVAS_SIZE}
                         value={editW}
-                        onChange={(e) => setEditW(Number(e.target.value))}
+                        aria-label={t('widthPx')}
+                        onChange={setEditW}
                         className="w-16 min-h-[32px] px-2 text-xs pixel-input"
                         data-testid="edit-custom-preset-w"
                       />
                       <span className="text-xs">×</span>
-                      <input
-                        type="number"
+                      <PixelNumberInput
                         min={MIN_CANVAS_SIZE}
                         max={MAX_CANVAS_SIZE}
                         value={editH}
-                        onChange={(e) => setEditH(Number(e.target.value))}
+                        aria-label={t('heightPx')}
+                        onChange={setEditH}
                         className="w-16 min-h-[32px] px-2 text-xs pixel-input"
                         data-testid="edit-custom-preset-h"
                       />

@@ -1,3 +1,4 @@
+import { PixelNumberInput } from './PixelNumberInput'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { PaletteData, ProjectPalette, ProjectRecord } from '../../types'
@@ -769,22 +770,12 @@ export function CameraCaptureModal({
                           <span className="text-[10px] font-bold text-[var(--text-secondary)]">
                             {t('widthPx')}
                           </span>
-                          <input
-                            type="number"
+                          <PixelNumberInput
                             min={MIN_CANVAS_SIZE}
                             max={MAX_CANVAS_SIZE}
                             value={canvasWidth}
-                            onChange={(e) =>
-                              setCanvasWidth(
-                                Math.max(
-                                  MIN_CANVAS_SIZE,
-                                  Math.min(
-                                    MAX_CANVAS_SIZE,
-                                    Number(e.target.value) || 1
-                                  )
-                                )
-                              )
-                            }
+                            aria-label={t('widthPx')}
+                            onChange={setCanvasWidth}
                             className="w-full min-h-[32px] px-2 text-xs font-bold pixel-input"
                             data-testid="camera-width-input"
                           />
@@ -793,22 +784,12 @@ export function CameraCaptureModal({
                           <span className="text-[10px] font-bold text-[var(--text-secondary)]">
                             {t('heightPx')}
                           </span>
-                          <input
-                            type="number"
+                          <PixelNumberInput
                             min={MIN_CANVAS_SIZE}
                             max={MAX_CANVAS_SIZE}
                             value={canvasHeight}
-                            onChange={(e) =>
-                              setCanvasHeight(
-                                Math.max(
-                                  MIN_CANVAS_SIZE,
-                                  Math.min(
-                                    MAX_CANVAS_SIZE,
-                                    Number(e.target.value) || 1
-                                  )
-                                )
-                              )
-                            }
+                            aria-label={t('heightPx')}
+                            onChange={setCanvasHeight}
                             className="w-full min-h-[32px] px-2 text-xs font-bold pixel-input"
                             data-testid="camera-height-input"
                           />

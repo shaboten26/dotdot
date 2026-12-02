@@ -99,6 +99,7 @@ describe('Streamlined Timeline, Layer Workspace Separation, GIF Visibility & Vie
     expect(screen.getByTestId('anim-settings-link-timeline-group')).toBeTruthy()
     const batchInput = screen.getByTestId('batch-ms-input')
     fireEvent.change(batchInput, { target: { value: '150' } })
+    fireEvent.blur(batchInput)
     fireEvent.click(screen.getByTestId('batch-apply-all-btn'))
     await waitFor(() => {
       expect(

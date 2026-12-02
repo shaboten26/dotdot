@@ -1,3 +1,4 @@
+import { PixelNumberInput } from '../components/common/PixelNumberInput'
 import { Suspense, ViewTransition, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
@@ -822,19 +823,12 @@ export function GalleryPage() {
                     {t('widthPx')}:{' '}
                     <strong className="text-[var(--text-primary)]">{newW}px</strong>
                   </span>
-                  <input
-                    type="number"
+                  <PixelNumberInput
                     min={MIN_CANVAS_SIZE}
                     max={MAX_CANVAS_SIZE}
                     value={newW}
-                    onChange={(e) => {
-                      const v = Number(e.target.value)
-                      if (!Number.isNaN(v)) {
-                        setNewW(
-                          Math.max(MIN_CANVAS_SIZE, Math.min(MAX_CANVAS_SIZE, Math.round(v)))
-                        )
-                      }
-                    }}
+                    aria-label={t('widthPx')}
+                    onChange={setNewW}
                     className="w-20 min-h-[34px] px-2 text-xs font-bold text-right pixel-input"
                     data-testid="new-project-width-input"
                   />
@@ -857,19 +851,12 @@ export function GalleryPage() {
                     {t('heightPx')}:{' '}
                     <strong className="text-[var(--text-primary)]">{newH}px</strong>
                   </span>
-                  <input
-                    type="number"
+                  <PixelNumberInput
                     min={MIN_CANVAS_SIZE}
                     max={MAX_CANVAS_SIZE}
                     value={newH}
-                    onChange={(e) => {
-                      const v = Number(e.target.value)
-                      if (!Number.isNaN(v)) {
-                        setNewH(
-                          Math.max(MIN_CANVAS_SIZE, Math.min(MAX_CANVAS_SIZE, Math.round(v)))
-                        )
-                      }
-                    }}
+                    aria-label={t('heightPx')}
+                    onChange={setNewH}
                     className="w-20 min-h-[34px] px-2 text-xs font-bold text-right pixel-input"
                     data-testid="new-project-height-input"
                   />

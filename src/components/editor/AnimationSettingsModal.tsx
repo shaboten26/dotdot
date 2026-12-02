@@ -1,3 +1,4 @@
+import { PixelNumberInput } from '../common/PixelNumberInput'
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { AnimationTag, LayerRuntime, PlaybackDirection } from '../../types'
@@ -301,18 +302,13 @@ export function AnimationSettingsModal({
                     {t('frameDurationLabel')} (#{activeFrameIdx + 1})
                   </span>
                   <div className="flex items-center gap-1">
-                    <input
-                      type="number"
+                    <PixelNumberInput
+                      key={activeFrame.id}
                       min={10}
                       max={60000}
-                      step={10}
                       value={activeFrame.durationMs}
-                      onChange={(e) => {
-                        const v = Number(e.target.value)
-                        if (!Number.isNaN(v) && v >= 10) {
-                          onSetFrameDuration(activeFrame.id, v)
-                        }
-                      }}
+                      aria-label={t('frameDurationLabel')}
+                      onChange={(value) => onSetFrameDuration(activeFrame.id, value)}
                       className="w-24 min-h-[34px] px-2 text-right text-xs font-bold pixel-input"
                       data-testid="active-frame-ms-input"
                     />
@@ -327,18 +323,12 @@ export function AnimationSettingsModal({
                     {t('defaultFrameDurationLabel')}
                   </span>
                   <div className="flex items-center gap-1">
-                    <input
-                      type="number"
+                    <PixelNumberInput
                       min={10}
                       max={60000}
-                      step={10}
                       value={timeline.defaultFrameDurationMs}
-                      onChange={(e) => {
-                        const v = Number(e.target.value)
-                        if (!Number.isNaN(v) && v >= 10) {
-                          onSetDefaultFrameDuration(v)
-                        }
-                      }}
+                      aria-label={t('defaultFrameDurationLabel')}
+                      onChange={onSetDefaultFrameDuration}
                       className="w-24 min-h-[34px] px-2 text-right text-xs font-bold pixel-input"
                       data-testid="default-frame-ms-input"
                     />
@@ -352,17 +342,12 @@ export function AnimationSettingsModal({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold">{t('batchDurationLabel')}</span>
                     <div className="flex items-center gap-1">
-                      <input
-                        type="number"
+                      <PixelNumberInput
                         min={10}
                         max={60000}
-                        step={10}
                         value={batchMsInput}
-                        onChange={(e) =>
-                          setBatchMsInput(
-                            Math.max(10, Number(e.target.value) || 100)
-                          )
-                        }
+                        aria-label={t('batchDurationLabel')}
+                        onChange={setBatchMsInput}
                         className="w-24 min-h-[32px] px-2 text-right text-xs font-bold pixel-input"
                         data-testid="batch-ms-input"
                       />

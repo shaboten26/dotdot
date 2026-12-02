@@ -1,3 +1,4 @@
+import { PixelNumberInput } from '../common/PixelNumberInput'
 import { useEffect, useMemo, useState } from 'react'
 import type { LayerRuntime, ProjectPalette, ResizeAnchor } from '../../types'
 import {
@@ -105,17 +106,12 @@ export function CanvasResizeModal({
                 {t('widthPx')}:{' '}
                 <strong className="text-[var(--text-primary)]">{clampedW}px</strong>
               </span>
-              <input
-                type="number"
+              <PixelNumberInput
                 min={MIN_CANVAS_SIZE}
                 max={MAX_CANVAS_SIZE}
                 value={w}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (!Number.isNaN(v)) {
-                    setW(Math.max(MIN_CANVAS_SIZE, Math.min(MAX_CANVAS_SIZE, Math.round(v))))
-                  }
-                }}
+                aria-label={t('widthPx')}
+                onChange={setW}
                 className="w-20 min-h-[34px] px-2 text-xs font-bold text-right pixel-input"
                 data-testid="resize-width-input"
               />
@@ -138,17 +134,12 @@ export function CanvasResizeModal({
                 {t('heightPx')}:{' '}
                 <strong className="text-[var(--text-primary)]">{clampedH}px</strong>
               </span>
-              <input
-                type="number"
+              <PixelNumberInput
                 min={MIN_CANVAS_SIZE}
                 max={MAX_CANVAS_SIZE}
                 value={h}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (!Number.isNaN(v)) {
-                    setH(Math.max(MIN_CANVAS_SIZE, Math.min(MAX_CANVAS_SIZE, Math.round(v))))
-                  }
-                }}
+                aria-label={t('heightPx')}
+                onChange={setH}
                 className="w-20 min-h-[34px] px-2 text-xs font-bold text-right pixel-input"
                 data-testid="resize-height-input"
               />

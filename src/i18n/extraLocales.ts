@@ -4,6 +4,8 @@ import type { TranslationKey } from './translations'
 type PartialDictionary = Partial<Record<TranslationKey, string>>
 
 const ZH_CN: PartialDictionary = {
+  spriteSheetFirstFrame: '起始帧',
+  spriteSheetLastFrame: '结束帧',
   navEditor: '编辑',
   navGallery: '作品集',
   navSettings: '设置',
@@ -254,6 +256,8 @@ const ZH_CN: PartialDictionary = {
 }
 
 const ZH_TW: PartialDictionary = {
+  spriteSheetFirstFrame: '起始影格',
+  spriteSheetLastFrame: '結束影格',
   ...ZH_CN,
   navEditor: '編輯',
   navGallery: '作品集',
@@ -382,6 +386,8 @@ const ZH_TW: PartialDictionary = {
 }
 
 const ES: PartialDictionary = {
+  spriteSheetFirstFrame: 'Primer fotograma',
+  spriteSheetLastFrame: 'Último fotograma',
   navEditor: 'Editor',
   navGallery: 'Galería',
   navSettings: 'Ajustes',
@@ -521,6 +527,8 @@ const ES: PartialDictionary = {
 }
 
 const PT: PartialDictionary = {
+  spriteSheetFirstFrame: 'Primeiro quadro',
+  spriteSheetLastFrame: 'Último quadro',
   navEditor: 'Editor',
   navGallery: 'Galeria',
   navSettings: 'Configurações',
@@ -638,6 +646,8 @@ const PT: PartialDictionary = {
 }
 
 const FR: PartialDictionary = {
+  spriteSheetFirstFrame: 'Première image',
+  spriteSheetLastFrame: 'Dernière image',
   navEditor: 'Éditeur',
   navGallery: 'Galerie',
   navSettings: 'Paramètres',
@@ -701,6 +711,8 @@ const FR: PartialDictionary = {
 }
 
 const DE: PartialDictionary = {
+  spriteSheetFirstFrame: 'Erstes Einzelbild',
+  spriteSheetLastFrame: 'Letztes Einzelbild',
   navEditor: 'Editor',
   navGallery: 'Galerie',
   navSettings: 'Einstellungen',
@@ -764,6 +776,8 @@ const DE: PartialDictionary = {
 }
 
 const RU: PartialDictionary = {
+  spriteSheetFirstFrame: 'Первый кадр',
+  spriteSheetLastFrame: 'Последний кадр',
   navEditor: 'Редактор',
   navGallery: 'Галерея',
   navSettings: 'Настройки',

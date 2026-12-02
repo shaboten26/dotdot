@@ -1,3 +1,4 @@
+import { PixelNumberInput } from '../common/PixelNumberInput'
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import {
@@ -942,17 +943,12 @@ function SliderNumberRow({
         onChange={onChange}
         className="flex-1"
       />
-      <input
-        type="number"
+      <PixelNumberInput
         min={min}
         max={max}
         value={value}
-        onChange={(e) => {
-          const v = Number(e.target.value)
-          if (!Number.isNaN(v)) {
-            onChange(Math.max(min, Math.min(max, v)))
-          }
-        }}
+        aria-label={label}
+        onChange={onChange}
         className="w-16 min-h-[32px] px-2 text-xs text-right pixel-input"
       />
     </div>

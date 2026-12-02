@@ -54,7 +54,7 @@ describe('v3.2.2 Transform Selected Pixels (Drawn Content Only, Non-Integer Slid
   })
 
   it('1. Transform Selected Pixels scales ONLY drawn non-transparent pixels inside a loose selection (NEVER growing an empty selection box)', async () => {
-    expect(APP_VERSION).toBe('3.2.2')
+    expect(APP_VERSION).toBe('3.2.3')
 
     const jaCtx = {
       language: 'ja' as const,

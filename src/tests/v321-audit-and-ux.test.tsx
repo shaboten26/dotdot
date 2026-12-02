@@ -168,7 +168,7 @@ describe('v3.2.1 UX 5 Improvements & 7-Point Technical Audit Suite', () => {
   })
 
   it('UX-1 & UX-2 & UX-5: Drag-into/out-of Layer Groups, "追加" text removal on Layer/Frame buttons, and <PixelSlider /> Animation Tag range', async () => {
-    expect(APP_VERSION).toBe('3.2.2')
+    expect(APP_VERSION).toBe('3.2.3')
     expect(translate('ja', 'addLayer')).toBe('レイヤー')
     expect(translate('ja', 'frameAddShort')).toBe('フレーム')
 

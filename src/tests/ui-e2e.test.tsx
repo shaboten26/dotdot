@@ -1,6 +1,9 @@
 import { describe, expect, it, beforeAll, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { App } from '../App'
+import { PixelNumberInput } from '../components/common/PixelNumberInput'
 import { db } from '../db/database'
 
 afterEach(() => {
@@ -45,6 +48,34 @@ beforeAll(() => {
   }
 })
 
+describe('PixelNumberInput', () => {
+  it('keeps arbitrary text while editing and normalizes only on blur or Enter', () => {
+    function Example() {
+      const [value, setValue] = useState(64)
+      return <>
+        <PixelNumberInput aria-label="Width" min={1} max={512} value={value} onChange={setValue} />
+        <output>{value}</output>
+      </>
+    }
+    render(<Example />)
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Width' })
+    act(() => input.focus())
+    fireEvent.change(input, { target: { value: '' } })
+    expect(input.value).toBe('')
+    expect(screen.getByRole('status').textContent).toBe('64')
+    fireEvent.change(input, { target: { value: 'abc' } })
+    expect(input.value).toBe('abc')
+    fireEvent.blur(input)
+    expect(input.value).toBe('1')
+    fireEvent.change(input, { target: { value: '９９９' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input.value).toBe('512')
+    fireEvent.change(input, { target: { value: '  ' } })
+    fireEvent.blur(input)
+    expect(input.value).toBe('1')
+  })
+})
+
 describe('Full React UI Workflow Integration Tests', () => {
   it('starts on Empty Gallery, creates artwork -> Editor, toggles tool options on re-tap, uses Transparent Slot & Multi-Layer selection, navigates Gallery -> Viewing Screen -> Editor, and tests PNG 4000px export & Settings', async () => {
     window.history.pushState({}, '', '/')
@@ -62,13 +93,20 @@ describe('Full React UI Workflow Integration Tests', () => {
     fireEvent.change(screen.getByTestId('new-project-name-input'), {
       target: { value: 'Retro Cat' },
     })
-    fireEvent.change(screen.getByTestId('new-project-width-input'), {
-      target: { value: '24' },
+    const user = userEvent.setup()
+    const width = screen.getByTestId<HTMLInputElement>('new-project-width-input')
+    const height = screen.getByTestId<HTMLInputElement>('new-project-height-input')
+    await user.clear(width)
+    expect(width.value).toBe('')
+    await user.type(width, '24')
+    await user.clear(height)
+    expect(width.value).toBe('24')
+    await user.type(height, '24')
+    await user.click(screen.getByTestId('confirm-create-artwork-btn'))
+    await waitFor(async () => {
+      const project = await db.projects.toCollection().first()
+      expect([project?.width, project?.height]).toEqual([24, 24])
     })
-    fireEvent.change(screen.getByTestId('new-project-height-input'), {
-      target: { value: '24' },
-    })
-    fireEvent.click(screen.getByTestId('confirm-create-artwork-btn'))
 
     // 3. Editor loads with Draw button & Transparent Color Slot at leftmost position
     const drawBtn = await screen.findByTestId('draw-button')
