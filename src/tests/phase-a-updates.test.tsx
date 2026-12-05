@@ -76,7 +76,6 @@ describe('Phase A Additions: Transparent Slot, 9-Way Anchor Resize, Standard Pre
       shape: 'square',
       dither: 1,
       color: TRANSPARENT,
-      pixelPerfect: true,
     })
     expect(getPixel(buf2, w, h, 2, 0)).toEqual(TRANSPARENT)
 

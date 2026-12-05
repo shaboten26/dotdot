@@ -259,6 +259,7 @@ describe('v2.4.x UI Unification, Viewer Solid Background, Tab-Bar Frame Controls
 
     // 2. Switch to Straight Line tool and draw a line inside the selection
     fireEvent.click(screen.getByTestId('tool-line'))
+    expect(screen.queryByTestId('toggle-line-pixel-perfect')).toBeNull()
     // Set line start point
     fireEvent.pointerDown(drawBtn, { pointerId: 1, pointerType: 'touch' })
     fireEvent.pointerUp(drawBtn, { pointerId: 1, pointerType: 'touch' })

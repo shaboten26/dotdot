@@ -1431,14 +1431,6 @@ export function ToolDetailPopover({
                   className="flex-1 min-w-[140px]"
                   testId="line-size-slider"
                 />
-                {settings.lineType === 'line' && (
-                  <PixelCheckbox
-                    checked={settings.linePixelPerfect}
-                    onChange={(next) => onChange({ linePixelPerfect: next })}
-                    label={t('pixelPerfect')}
-                    testId="toggle-line-pixel-perfect"
-                  />
-                )}
               </div>
 
               {renderDitherPicker(settings.lineDither, (id) =>

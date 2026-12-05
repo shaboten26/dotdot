@@ -3,6 +3,16 @@ import { EXTRA_LOCALE_TRANSLATIONS } from './extraLocales'
 
 export const TRANSLATIONS = {
   ja: {
+    unifiedImportHint: "対応形式を自動判別します：PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+    unifiedImportUnsupportedErr: "対応形式のファイルを選択してください：PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+    unifiedImportDecoding: "画像を解析しています…",
+    unifiedImportCancelled: "読み込みを中止しました。",
+    unifiedImportInvalidImage: "画像データが破損しているか無効です。",
+    unifiedImportImageUnsupported: "この画像の内部形式またはサイズは未対応です。",
+    unifiedImportTooLarge: "復元後のサイズを512×512px以下にしてください。",
+    unifiedImportFiniteLoop: "回数指定のループは通常のループ再生として読み込みます。",
+    unifiedImportMetaMismatch: "記録された解像度と画像が一致しません。画素から復元候補を推定します。",
+    unifiedImportSuccess: "作品を読み込みました",
     // Navigation & Common
     appName: 'dotdot',
     navEditor: '編集',
@@ -882,8 +892,6 @@ export const TRANSLATIONS = {
     // Unified Import & Multi-Format Export (v2.6.x UX Streamlining)
     unifiedImportTitle: '作品を読み込む',
     unifiedImportSelectFile: 'ファイルを選択（.dotdot / PNG / GIF / Aseprite）',
-    unifiedImportHint: 'ファイルのヘッダや拡張子から dotdot独自形式 (.dotdot)・PNG・GIF・Aseprite (.ase / .aseprite) を自動で判別します。',
-    unifiedImportUnsupportedErr: '対応していないファイル形式です。.dotdot、PNG、GIF、または Aseprite (.ase / .aseprite) を指定してください。',
     exportImageBtn: '画像を出力',
     exportAnimationBtn: 'アニメーションを出力',
     exportCurrentFrameBtn: 'このフレームを出力',
@@ -989,6 +997,16 @@ export const TRANSLATIONS = {
   },
 
   en: {
+    unifiedImportHint: "Automatically detects: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+    unifiedImportUnsupportedErr: "Choose a supported format: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+    unifiedImportDecoding: "Decoding image…",
+    unifiedImportCancelled: "Import cancelled.",
+    unifiedImportInvalidImage: "The file contains invalid or damaged image data.",
+    unifiedImportImageUnsupported: "This image encoding or size is not supported.",
+    unifiedImportTooLarge: "Choose a restored size up to 512×512 px.",
+    unifiedImportFiniteLoop: "Finite repeats are imported as looping playback.",
+    unifiedImportMetaMismatch: "The recorded resolution does not match the image. Restoration choices are estimated from pixels.",
+    unifiedImportSuccess: "Artwork imported",
     appName: 'dotdot',
     navEditor: 'Editor',
     navGallery: 'Gallery',
@@ -1685,7 +1703,7 @@ export const TRANSLATIONS = {
     importPngSuccessProject: 'Created new artwork from PNG',
     importPngSuccessLayer: 'Imported PNG as a new layer',
     exportEmbedMetaLabel: 'Embed dotdot resolution metadata',
-    exportEmbedMetaHint: 'Allows restoring exact 1× dot resolution when re-importing scaled PNGs.',
+    exportEmbedMetaHint: 'Allows restoring exact 1× dot resolution when re-importing scaled images.',
 
     // v2.5.0: Sprite Sheet Export
     exportSpriteSheet: 'Export Sprite Sheet',
@@ -1844,8 +1862,6 @@ export const TRANSLATIONS = {
     // Unified Import & Multi-Format Export (v2.6.x UX Streamlining)
     unifiedImportTitle: 'Import Artwork',
     unifiedImportSelectFile: 'Choose File (.dotdot / PNG / GIF / Aseprite)',
-    unifiedImportHint: 'Automatically detects native .dotdot, PNG, GIF, or Aseprite (.ase / .aseprite) from file signature or extension.',
-    unifiedImportUnsupportedErr: 'Unsupported file format. Please choose a .dotdot, PNG, GIF, or Aseprite (.ase / .aseprite) file.',
     exportImageBtn: 'Export Image',
     exportAnimationBtn: 'Export Animation',
     exportCurrentFrameBtn: 'Export This Frame',
@@ -1951,6 +1967,16 @@ export const TRANSLATIONS = {
   },
 
   ko: {
+    unifiedImportHint: "자동으로 형식을 감지합니다: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+    unifiedImportUnsupportedErr: "지원되는 형식의 파일을 선택하세요: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+    unifiedImportDecoding: "이미지 분석 중…",
+    unifiedImportCancelled: "가져오기를 취소했습니다.",
+    unifiedImportInvalidImage: "이미지 데이터가 손상되었거나 유효하지 않습니다.",
+    unifiedImportImageUnsupported: "지원하지 않는 이미지 인코딩 또는 크기입니다.",
+    unifiedImportTooLarge: "복원 크기를 512×512px 이하로 선택하세요.",
+    unifiedImportFiniteLoop: "횟수가 지정된 반복은 일반 반복 재생으로 가져옵니다.",
+    unifiedImportMetaMismatch: "기록된 해상도가 이미지와 일치하지 않아 픽셀로 복원 후보를 추정합니다.",
+    unifiedImportSuccess: "작품을 가져왔습니다",
     appName: 'dotdot',
     navEditor: '편집',
     navGallery: '작품 목록',
@@ -2647,7 +2673,7 @@ export const TRANSLATIONS = {
     importPngSuccessProject: 'PNG에서 새 작품을 만들었습니다',
     importPngSuccessLayer: 'PNG를 새 레이어로 가져왔습니다',
     exportEmbedMetaLabel: 'dotdot 원본 해상도 메타데이터 포함',
-    exportEmbedMetaHint: '확대 출력된 PNG를 다시 불러올 때 1× 도트 해상도를 정확히 복원합니다.',
+    exportEmbedMetaHint: '확대 출력된 이미지를 다시 불러올 때 1× 도트 해상도를 정확히 복원합니다.',
 
     // v2.5.0: Sprite Sheet Export
     exportSpriteSheet: '스프라이트 시트 출력',
@@ -2806,8 +2832,6 @@ export const TRANSLATIONS = {
     // Unified Import & Multi-Format Export (v2.6.x UX Streamlining)
     unifiedImportTitle: '작품 불러오기',
     unifiedImportSelectFile: '파일 선택 (PNG / GIF / Aseprite)',
-    unifiedImportHint: '파일 확장자나 헤더를 통해 PNG · GIF · Aseprite (.ase / .aseprite) 형식을 자동으로 판별합니다.',
-    unifiedImportUnsupportedErr: '지원하지 않는 파일 형식입니다. PNG, GIF 또는 Aseprite (.ase / .aseprite) 파일을 선택하세요.',
     exportImageBtn: '이미지 출력',
     exportAnimationBtn: '애니메이션 출력',
     exportCurrentFrameBtn: '이 프레임 출력',

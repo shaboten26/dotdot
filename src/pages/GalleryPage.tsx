@@ -1004,6 +1004,8 @@ export function GalleryPage() {
                   showToast(t('toastImportedAseprite'), 'success')
                 } else if (kind === 'dotdot') {
                   showToast('.dotdot ファイルを読み込みました', 'success')
+                } else if (kind === 'apng' || kind === 'bmp' || kind === 'ico') {
+                  showToast(`${t('unifiedImportSuccess')} (${kind.toUpperCase()})`, 'success')
                 } else {
                   showToast(t('importPngSuccessProject'), 'success')
                 }

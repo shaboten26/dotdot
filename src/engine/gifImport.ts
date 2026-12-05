@@ -88,8 +88,14 @@ export interface GifImportWarning {
   detail?: string
 }
 
-export interface GifResolutionInspection {
-  decoded: DecodedGifAnimation
+export type DecodedRasterAnimation = Pick<DecodedGifAnimation,
+  'width' | 'height' | 'loopPlayback' | 'finiteLoopCountNote' | 'totalDurationMs' |
+  'shortDelayFrameCount' | 'rawDotDotMetadata'> & {
+  frames: Array<Pick<CompositedGifFrame, 'rgba' | 'durationMs'>>
+}
+
+export interface GifResolutionInspection<T extends DecodedRasterAnimation = DecodedGifAnimation> {
+  decoded: T
   confidence: 'metadata' | 'heuristic' | 'none'
   metadata: DotDotGifMetadata | null
   metadataMismatchWarning: boolean
@@ -742,7 +748,14 @@ export async function inspectGifForImport(
   maxCanvasSize = MAX_CANVAS_SIZE,
   options?: DecodeGifOptions
 ): Promise<GifResolutionInspection> {
-  const decoded = await decodeGifAnimation(gifBytes, options)
+  return inspectRasterAnimation(await decodeGifAnimation(gifBytes, options), maxCanvasSize, options)
+}
+
+export function inspectRasterAnimation<T extends DecodedRasterAnimation>(
+  decoded: T,
+  maxCanvasSize = MAX_CANVAS_SIZE,
+  options?: DecodeGifOptions
+): GifResolutionInspection<T> {
   throwIfAborted(options?.signal)
 
   const { width, height, frames, rawDotDotMetadata } = decoded
@@ -785,6 +798,7 @@ export async function inspectGifForImport(
         typeof obj.originalWidth === 'number' &&
         typeof obj.originalHeight === 'number' &&
         typeof obj.scale === 'number' &&
+        Number.isInteger(obj.scale) &&
         obj.originalWidth >= 1 &&
         obj.originalHeight >= 1 &&
         obj.scale >= 1
@@ -902,7 +916,7 @@ export async function inspectGifForImport(
  * dotdot timeline + single layer (`layerName`).
  */
 export function prepareImportedGifAsIndexed(
-  decoded: DecodedGifAnimation,
+  decoded: DecodedRasterAnimation,
   scale: number,
   options?: {
     paletteName?: string

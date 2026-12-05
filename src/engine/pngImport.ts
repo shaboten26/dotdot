@@ -39,7 +39,7 @@ export interface PngResolutionInspection {
   exceedsCanvasAt1x: boolean
 }
 
-const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10] as const
+export const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10] as const
 
 function paethPredictor(a: number, b: number, c: number): number {
   const p = a + b - c
@@ -234,7 +234,10 @@ function unpackScanlinesToRgba(
  * Pure-TS lossless PNG binary decoder supporting all PNG color types (`0, 2, 3, 4, 6`),
  * all 5 scanline filters (`None, Sub, Up, Average, Paeth`), Adam7 interlace, and `tEXt`/`zTXt`/`iTXt` metadata chunks.
  */
-export function decodePngLossless(pngBytes: Uint8Array): DecodedPngImage {
+export function decodePngLossless(
+  pngBytes: Uint8Array,
+  options?: { boundInflate?: boolean }
+): DecodedPngImage {
   if (!pngBytes || pngBytes.length < 33) {
     throw new Error('INVALID_PNG: File is too small to be a valid PNG image')
   }
@@ -283,6 +286,12 @@ export function decodePngLossless(pngBytes: Uint8Array): DecodedPngImage {
       height = readU32(pos + 12)
       bitDepth = data[8]!
       colorType = data[9]!
+      const allowedDepths: Record<number, number[]> = {
+        0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16],
+      }
+      if (!allowedDepths[colorType]?.includes(bitDepth)) {
+        throw new Error('CORRUPT_PNG: Invalid color type or bit depth')
+      }
       const compression = data[10]!
       const filter = data[11]!
       interlace = data[12]!
@@ -358,13 +367,6 @@ export function decodePngLossless(pngBytes: Uint8Array): DecodedPngImage {
     writeOff += part.length
   }
 
-  let decompressed: Uint8Array
-  try {
-    decompressed = unzlibSync(mergedIdat)
-  } catch {
-    throw new Error('CORRUPT_PNG: Failed to decompress PNG image data')
-  }
-
   const channels =
     colorType === 0
       ? 1
@@ -376,6 +378,27 @@ export function decodePngLossless(pngBytes: Uint8Array): DecodedPngImage {
             ? 2
             : 4
   const bitsPerPixel = channels * bitDepth
+
+  let decompressed: Uint8Array
+  try {
+    if (options?.boundInflate) {
+      const passes = interlace === 0 ? [[0, 0, 1, 1]] : [
+        [0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4],
+        [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2],
+      ]
+      const expected = passes.reduce((sum, [x, y, dx, dy]) => {
+        const w = Math.ceil((width - x!) / dx!)
+        const h = Math.ceil((height - y!) / dy!)
+        return w > 0 && h > 0 ? sum + (1 + Math.ceil(w * bitsPerPixel / 8)) * h : sum
+      }, 0)
+      decompressed = unzlibSync(mergedIdat, { out: new Uint8Array(expected + 1) })
+      if (decompressed.length !== expected) throw new Error('Unexpected scanline length')
+    } else {
+      decompressed = unzlibSync(mergedIdat)
+    }
+  } catch {
+    throw new Error('CORRUPT_PNG: Failed to decompress PNG image data')
+  }
 
   if (interlace === 0) {
     const { unfiltered } = unfilterPass(decompressed, 0, width, height, bitsPerPixel)
@@ -558,7 +581,13 @@ export function inspectPngForImport(
   pngBytes: Uint8Array,
   maxCanvasSize = MAX_CANVAS_SIZE
 ): PngResolutionInspection {
-  const decoded = decodePngLossless(pngBytes)
+  return inspectStillImageForImport(decodePngLossless(pngBytes), maxCanvasSize)
+}
+
+export function inspectStillImageForImport(
+  decoded: DecodedPngImage,
+  maxCanvasSize = MAX_CANVAS_SIZE
+): PngResolutionInspection {
   const { width, height, data, textChunks } = decoded
 
   let parsedMeta: DotDotPngMetadata | null = null
@@ -574,6 +603,7 @@ export function inspectPngForImport(
         typeof obj.originalWidth === 'number' &&
         typeof obj.originalHeight === 'number' &&
         typeof obj.scale === 'number' &&
+        Number.isInteger(obj.scale) &&
         obj.originalWidth >= 1 &&
         obj.originalHeight >= 1 &&
         obj.scale >= 1

@@ -17,7 +17,6 @@ export interface LineDrawOptions {
   size: number
   shape: BrushShape
   dither: DitherPatternId
-  pixelPerfect?: boolean
   colorIndex?: number
   color?: number | RGBA
   selectionMask?: Uint8Array | null
@@ -32,8 +31,7 @@ export function drawLine(
   options: LineDrawOptions
 ): void {
   const rawPts = bresenhamLinePoints(p0.x, p0.y, p1.x, p1.y)
-  const pts = options.pixelPerfect ? filterPixelPerfectPoints(rawPts) : rawPts
-  stampPoints(buffer, pts, options)
+  stampPoints(buffer, filterPixelPerfectPoints(rawPts), options)
 }
 
 export function evaluateCubicBezier(

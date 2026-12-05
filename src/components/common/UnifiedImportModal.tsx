@@ -2,11 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   downscaleByIntegerBlock,
   inspectPngForImport,
+  inspectStillImageForImport,
+  PNG_SIG,
   prepareImportedPngAsIndexed,
   type PngResolutionInspection,
 } from '../../engine/pngImport'
 import {
   inspectGifForImport,
+  inspectRasterAnimation,
+  type DecodedRasterAnimation,
   prepareImportedGifAsIndexed,
   type GifImportWarning,
   type GifResolutionInspection,
@@ -22,6 +26,8 @@ import {
   isDotdotFileBytes,
   type DotdotFileInspection,
 } from '../../engine/dotdotFile'
+import { decodeApngAnimation, isApng } from '../../engine/apngImport'
+import { decodeBmp, decodeIco } from '../../engine/windowsBitmapImport'
 import { isGroupLayer } from '../../engine/layerGroup'
 import { MAX_CANVAS_SIZE } from '../../engine/pixelBuffer'
 import { createImportedProject, generateId } from '../../db/database'
@@ -32,13 +38,15 @@ import { PixelSelect } from './PixelSelect'
 import { getCheckerboardStyle } from './PixelThumbnail'
 import { useI18n } from '../../i18n/I18nContext'
 
+type ArtworkFileKind = 'png' | 'gif' | 'apng' | 'bmp' | 'ico' | 'aseprite' | 'dotdot'
+
 export interface UnifiedImportModalProps {
   open: boolean
   onClose: () => void
   checkerDark?: boolean
   onCreatedProject?: (
     project: ProjectRecord,
-    detectedKind: 'png' | 'gif' | 'aseprite' | 'dotdot'
+    detectedKind: ArtworkFileKind
   ) => void
   onError?: (msg: string) => void
 }
@@ -64,21 +72,17 @@ async function readFileBytes(file: File): Promise<Uint8Array> {
 export function detectArtworkFileKind(
   fileName: string,
   bytes: Uint8Array
-): 'png' | 'gif' | 'aseprite' | 'dotdot' | null {
+): ArtworkFileKind | null {
   // 0. Native `.dotdot` magic header (`DOTDOT01`)
   if (isDotdotFileBytes(bytes)) {
     return 'dotdot'
   }
   // 1. Magic byte header signature (most reliable even if file was renamed!)
-  if (
-    bytes.length >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47
-  ) {
-    return 'png'
+  if (PNG_SIG.every((byte, index) => bytes[index] === byte)) {
+    return isApng(bytes) || /\.apng$/i.test(fileName.trim()) ? 'apng' : 'png'
   }
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return 'bmp'
+  if (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0) return 'ico'
   if (
     bytes.length >= 6 &&
     bytes[0] === 0x47 &&
@@ -100,6 +104,9 @@ export function detectArtworkFileKind(
   if (lower.endsWith('.dotdot')) return 'dotdot'
   if (lower.endsWith('.png')) return 'png'
   if (lower.endsWith('.gif')) return 'gif'
+  if (lower.endsWith('.apng')) return 'apng'
+  if (lower.endsWith('.bmp')) return 'bmp'
+  if (lower.endsWith('.ico')) return 'ico'
   if (lower.endsWith('.ase') || lower.endsWith('.aseprite')) return 'aseprite'
 
   return null
@@ -242,13 +249,13 @@ export function UnifiedImportModal({
   const [fileName, setFileName] = useState('')
   const [projectName, setProjectName] = useState('')
   const [detectedKind, setDetectedKind] = useState<
-    'png' | 'gif' | 'aseprite' | 'dotdot' | null
+    ArtworkFileKind | null
   >(null)
 
   const [pngInspection, setPngInspection] =
     useState<PngResolutionInspection | null>(null)
   const [gifInspection, setGifInspection] =
-    useState<GifResolutionInspection | null>(null)
+    useState<GifResolutionInspection<DecodedRasterAnimation> | null>(null)
   const [aseParsed, setAseParsed] = useState<ParsedAsepriteDocument | null>(
     null
   )
@@ -290,6 +297,7 @@ export function UnifiedImportModal({
     abortRef.current = null
     setDecoding(false)
     setBusy(false)
+    setErrorMsg(t('unifiedImportCancelled'))
   }
 
   const handleFileSelected = async (file: File | null) => {
@@ -320,7 +328,7 @@ export function UnifiedImportModal({
 
       const cleanBaseName =
         file.name
-          .replace(/\.(png|gif|aseprite|ase|dotdot)$/i, '')
+          .replace(/\.(png|gif|apng|bmp|ico|aseprite|ase|dotdot)$/i, '')
           .trim() || 'Imported Artwork'
 
       if (kind === 'dotdot') {
@@ -330,24 +338,24 @@ export function UnifiedImportModal({
         setDetectedKind('dotdot')
         setDotdotInspection(info)
         setDotdotRawBytes(bytes)
-      } else if (kind === 'png') {
-        const res = inspectPngForImport(bytes, MAX_CANVAS_SIZE)
+      } else if (kind === 'png' || kind === 'bmp' || kind === 'ico') {
+        const res = kind === 'png' ? inspectPngForImport(bytes, MAX_CANVAS_SIZE)
+          : inspectStillImageForImport(kind === 'bmp' ? decodeBmp(bytes) : decodeIco(bytes), MAX_CANVAS_SIZE)
         setFileName(file.name)
         setProjectName(cleanBaseName.slice(0, 48))
-        setDetectedKind('png')
+        setDetectedKind(kind)
         setPngInspection(res)
         setSelectedScale(res.recommendedScale)
-      } else if (kind === 'gif') {
-        const res = await inspectGifForImport(bytes, MAX_CANVAS_SIZE, {
-          signal: ctrl.signal,
-          onProgress: (done) => setDecodedFrameCount(done),
-        })
+      } else if (kind === 'gif' || kind === 'apng') {
+        const options = { signal: ctrl.signal, onProgress: (done: number) => setDecodedFrameCount(done) }
+        const res = kind === 'gif' ? await inspectGifForImport(bytes, MAX_CANVAS_SIZE, options)
+          : inspectRasterAnimation(await decodeApngAnimation(bytes, options), MAX_CANVAS_SIZE, options)
         if (ctrl.signal.aborted) return
         setFileName(file.name)
         setProjectName(cleanBaseName.slice(0, 48))
-        setDetectedKind('gif')
+        setDetectedKind(kind)
         setGifInspection(res)
-        if (res.confidence === 'metadata') {
+        if (res.confidence === 'metadata' || kind === 'apng') {
           setSelectedScale(res.recommendedScale)
         } else if (res.exceedsCanvasAt1x && res.recommendedScale > 1) {
           setSelectedScale(res.recommendedScale)
@@ -362,8 +370,9 @@ export function UnifiedImportModal({
         setAseParsed(doc)
       }
     } catch (err) {
+      if (abortRef.current !== ctrl) return
       if ((err as { name?: string })?.name === 'AbortError') {
-        setErrorMsg(t('importGifCancelledMsg'))
+        setErrorMsg(t('unifiedImportCancelled'))
         return
       }
       const rawErrMsg =
@@ -382,15 +391,17 @@ export function UnifiedImportModal({
         rawErrMsg.includes('CORRUPT_') ||
         rawErrMsg.includes('MISSING_')
       ) {
-        msg = 'ファイルが破損しているか、無効なデータ形式です。'
+        msg = t('unifiedImportInvalidImage')
+      } else if (rawErrMsg.includes('UNSUPPORTED_RASTER_IMAGE')) {
+        msg = t('unifiedImportImageUnsupported')
       }
       setErrorMsg(msg)
       onError?.(msg)
     } finally {
       if (abortRef.current === ctrl) {
         abortRef.current = null
+        setDecoding(false)
       }
-      setDecoding(false)
     }
   }
 
@@ -418,11 +429,11 @@ export function UnifiedImportModal({
       restoredPng.width,
       restoredPng.height,
       {
-        name: `${projectName.trim() || 'PNG'} Palette`,
+        name: `${projectName.trim() || detectedKind?.toUpperCase() || 'PNG'} Palette`,
         colors: [],
       }
     )
-  }, [restoredPng, projectName])
+  }, [restoredPng, projectName, detectedKind])
 
   // GIF derived state
   const targetGifDims = useMemo(() => {
@@ -446,25 +457,25 @@ export function UnifiedImportModal({
     }
     try {
       return prepareImportedGifAsIndexed(gifInspection.decoded, selectedScale, {
-        paletteName: `${projectName.trim() || 'GIF'} Palette`,
+        paletteName: `${projectName.trim() || detectedKind?.toUpperCase() || 'GIF'} Palette`,
         layerName:
           gifInspection.decoded.frames.length > 1
-            ? t('importGifLayerDefaultName')
+            ? detectedKind === 'apng' ? 'APNG' : t('importGifLayerDefaultName')
             : 'Layer 1',
       })
     } catch {
       return null
     }
-  }, [gifInspection, targetGifDims, selectedScale, projectName, t])
+  }, [gifInspection, targetGifDims, selectedScale, projectName, detectedKind, t])
 
   const exceedsCanvasLimit = useMemo(() => {
-    if (detectedKind === 'png' && restoredPng) {
+    if ((detectedKind === 'png' || detectedKind === 'bmp' || detectedKind === 'ico') && restoredPng) {
       return (
         restoredPng.width > MAX_CANVAS_SIZE ||
         restoredPng.height > MAX_CANVAS_SIZE
       )
     }
-    if (detectedKind === 'gif' && targetGifDims) {
+    if ((detectedKind === 'gif' || detectedKind === 'apng') && targetGifDims) {
       return (
         targetGifDims.width > MAX_CANVAS_SIZE ||
         targetGifDims.height > MAX_CANVAS_SIZE
@@ -484,10 +495,10 @@ export function UnifiedImportModal({
     setBusy(true)
     setErrorMsg(null)
     try {
-      if (detectedKind === 'png' && restoredPng && preparedPng) {
+      if ((detectedKind === 'png' || detectedKind === 'bmp' || detectedKind === 'ico') && restoredPng && preparedPng) {
         const layerId = generateId('layer')
         const created = await createImportedProject({
-          name: projectName.trim() || 'Imported PNG',
+          name: projectName.trim() || detectedKind.toUpperCase(),
           width: restoredPng.width,
           height: restoredPng.height,
           layers: [
@@ -509,11 +520,11 @@ export function UnifiedImportModal({
           activeLayerId: layerId,
           palette: preparedPng.palette,
         })
-        onCreatedProject?.(created, 'png')
+        onCreatedProject?.(created, detectedKind)
         onClose()
-      } else if (detectedKind === 'gif' && preparedGif) {
+      } else if ((detectedKind === 'gif' || detectedKind === 'apng') && preparedGif) {
         const created = await createImportedProject({
-          name: projectName.trim() || 'Imported GIF',
+          name: projectName.trim() || detectedKind.toUpperCase(),
           width: preparedGif.width,
           height: preparedGif.height,
           layers: [preparedGif.layer],
@@ -528,7 +539,7 @@ export function UnifiedImportModal({
           },
           palette: preparedGif.palette,
         })
-        onCreatedProject?.(created, 'gif')
+        onCreatedProject?.(created, detectedKind)
         onClose()
       } else if (detectedKind === 'aseprite' && aseParsed) {
         const preferredActive =
@@ -582,9 +593,9 @@ export function UnifiedImportModal({
       case 'very-short-delays':
         return `${t('importGifWarnShortDelays')} (${w.detail ?? ''}f)`
       case 'finite-loop-approximated':
-        return `${t('importGifWarnFiniteLoop')} (×${w.detail ?? ''})`
+        return `${t(detectedKind === 'apng' ? 'unifiedImportFiniteLoop' : 'importGifWarnFiniteLoop')} (×${w.detail ?? ''})`
       case 'metadata-mismatch':
-        return t('importGifMetaMismatchWarn')
+        return t(detectedKind === 'apng' ? 'unifiedImportMetaMismatch' : 'importGifMetaMismatchWarn')
     }
   }
 
@@ -608,7 +619,7 @@ export function UnifiedImportModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/png,image/gif,.png,.gif,.ase,.aseprite,.dotdot,application/octet-stream"
+            accept="image/png,image/apng,image/gif,image/bmp,image/x-icon,image/vnd.microsoft.icon,.png,.apng,.gif,.bmp,.ico,.ase,.aseprite,.dotdot,application/octet-stream"
             onChange={(e) => {
               const f = e.target.files?.[0] ?? null
               void handleFileSelected(f)
@@ -640,7 +651,7 @@ export function UnifiedImportModal({
             data-testid="import-gif-decoding-box"
           >
             <span>
-              {t('importGifDecodingProgress')} ({decodedFrameCount}f)
+              {t('unifiedImportDecoding')} ({decodedFrameCount}f)
             </span>
             <button
               type="button"
@@ -662,7 +673,7 @@ export function UnifiedImportModal({
         )}
 
         {/* ==================== PNG DETECTED ==================== */}
-        {detectedKind === 'png' && pngInspection && restoredPng && !decoding && (
+        {(detectedKind === 'png' || detectedKind === 'bmp' || detectedKind === 'ico') && pngInspection && restoredPng && !decoding && (
           <div className="space-y-3" data-testid="import-png-modal">
             <input
               type="text"
@@ -794,14 +805,14 @@ export function UnifiedImportModal({
 
             {exceedsCanvasLimit && (
               <div className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-rose)] text-xs font-bold text-[var(--accent-rose)]">
-                {t('importPngTooLargeError')}
+                {t('unifiedImportTooLarge')}
               </div>
             )}
           </div>
         )}
 
         {/* ==================== GIF DETECTED ==================== */}
-        {detectedKind === 'gif' &&
+        {(detectedKind === 'gif' || detectedKind === 'apng') &&
           gifInspection &&
           targetGifDims &&
           !decoding && (
@@ -866,7 +877,7 @@ export function UnifiedImportModal({
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                 <div className="p-2 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)]">
                   <div className="text-[10px] text-[var(--text-secondary)]">
-                    {t('importGifRawSize')}
+                    {detectedKind === 'apng' ? t('importPngBeforeSize') : t('importGifRawSize')}
                   </div>
                   <div className="font-bold mt-0.5" data-testid="import-gif-raw-size">
                     {gifInspection.decoded.width} ×{' '}
@@ -984,7 +995,7 @@ export function UnifiedImportModal({
                       }`}
                       data-testid="import-gif-keep-raw-btn"
                     >
-                      {t('importGifKeepRawSizeBtn')}
+                      {t(detectedKind === 'apng' ? 'importPngKeepOriginalSize' : 'importGifKeepRawSizeBtn')}
                     </button>
                   </div>
 
@@ -994,7 +1005,7 @@ export function UnifiedImportModal({
                       value: c.scale,
                       label:
                         c.scale === 1
-                          ? `1× — ${c.restoredWidth}×${c.restoredHeight}px (${t('importGifKeepRawSizeBtn')})`
+                          ? `1× — ${c.restoredWidth}×${c.restoredHeight}px (${t(detectedKind === 'apng' ? 'importPngKeepOriginalSize' : 'importGifKeepRawSizeBtn')})`
                           : `1/${c.scale} (${c.scale}×) → ${c.restoredWidth}×${c.restoredHeight}px`,
                     }))}
                     onChange={setSelectedScale}
@@ -1016,7 +1027,7 @@ export function UnifiedImportModal({
 
               {exceedsCanvasLimit && (
                 <div className="p-2.5 bg-[var(--bg-elevated)] border-2 border-[var(--accent-rose)] text-xs font-bold text-[var(--accent-rose)]">
-                  {t('importGifTooLargeError')}
+                  {t('unifiedImportTooLarge')}
                 </div>
               )}
             </div>
@@ -1154,8 +1165,8 @@ export function UnifiedImportModal({
               disabled={
                 exceedsCanvasLimit ||
                 busy ||
-                (detectedKind === 'png' && !preparedPng) ||
-                (detectedKind === 'gif' && !preparedGif)
+                ((detectedKind === 'png' || detectedKind === 'bmp' || detectedKind === 'ico') && !preparedPng) ||
+                ((detectedKind === 'gif' || detectedKind === 'apng') && !preparedGif)
               }
               onClick={() => void handleConfirmImport()}
               className="pixel-btn pixel-btn-active min-h-[42px] px-4 text-xs font-bold flex items-center gap-1.5"

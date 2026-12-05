@@ -64,7 +64,6 @@ const BASE_TOOL_SETTINGS: ToolSettings = {
   lineSize: 1,
   lineShape: 'square',
   lineDither: 1,
-  linePixelPerfect: false,
   shapeType: 'rect',
   shapeFilled: false,
   shapeFixedRatio: false,

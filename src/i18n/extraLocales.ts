@@ -4,6 +4,16 @@ import type { TranslationKey } from './translations'
 type PartialDictionary = Partial<Record<TranslationKey, string>>
 
 const ZH_CN: PartialDictionary = {
+  unifiedImportHint: "自动识别：PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportUnsupportedErr: "请选择支持的格式：PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportDecoding: "正在解析图像…",
+  unifiedImportCancelled: "已取消导入。",
+  unifiedImportInvalidImage: "图像数据无效或已损坏。",
+  unifiedImportImageUnsupported: "不支持此图像编码或大小。",
+  unifiedImportTooLarge: "请选择不超过 512×512 像素的恢复尺寸。",
+  unifiedImportFiniteLoop: "有限次循环将导入为普通循环。",
+  unifiedImportMetaMismatch: "记录的分辨率与图像不符，将根据像素推断恢复选项。",
+  unifiedImportSuccess: "已导入作品",
   spriteSheetFirstFrame: '起始帧',
   spriteSheetLastFrame: '结束帧',
   navEditor: '编辑',
@@ -256,6 +266,16 @@ const ZH_CN: PartialDictionary = {
 }
 
 const ZH_TW: PartialDictionary = {
+  unifiedImportHint: "自動辨識：PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportUnsupportedErr: "請選擇支援的格式：PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportDecoding: "正在解析影像…",
+  unifiedImportCancelled: "已取消匯入。",
+  unifiedImportInvalidImage: "影像資料無效或已損毀。",
+  unifiedImportImageUnsupported: "不支援此影像編碼或尺寸。",
+  unifiedImportTooLarge: "請選擇不超過 512×512 像素的還原尺寸。",
+  unifiedImportFiniteLoop: "有限次循環將匯入為一般循環播放。",
+  unifiedImportMetaMismatch: "記錄的解析度與影像不符，將依像素推估還原選項。",
+  unifiedImportSuccess: "已匯入作品",
   spriteSheetFirstFrame: '起始影格',
   spriteSheetLastFrame: '結束影格',
   ...ZH_CN,
@@ -386,6 +406,16 @@ const ZH_TW: PartialDictionary = {
 }
 
 const ES: PartialDictionary = {
+  unifiedImportHint: "Detecta automáticamente: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportUnsupportedErr: "Elige un formato compatible: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportDecoding: "Analizando imagen…",
+  unifiedImportCancelled: "Importación cancelada.",
+  unifiedImportInvalidImage: "Los datos de imagen son inválidos o están dañados.",
+  unifiedImportImageUnsupported: "La codificación o el tamaño no son compatibles.",
+  unifiedImportTooLarge: "Elige un tamaño restaurado de hasta 512×512 px.",
+  unifiedImportFiniteLoop: "Las repeticiones finitas se importan como reproducción en bucle.",
+  unifiedImportMetaMismatch: "La resolución registrada no coincide; las opciones se estiman a partir de los píxeles.",
+  unifiedImportSuccess: "Obra importada",
   spriteSheetFirstFrame: 'Primer fotograma',
   spriteSheetLastFrame: 'Último fotograma',
   navEditor: 'Editor',
@@ -527,6 +557,16 @@ const ES: PartialDictionary = {
 }
 
 const PT: PartialDictionary = {
+  unifiedImportHint: "Deteta automaticamente: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportUnsupportedErr: "Escolha um formato compatível: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportDecoding: "A analisar a imagem…",
+  unifiedImportCancelled: "Importação cancelada.",
+  unifiedImportInvalidImage: "Os dados da imagem são inválidos ou estão danificados.",
+  unifiedImportImageUnsupported: "A codificação ou o tamanho da imagem não são compatíveis.",
+  unifiedImportTooLarge: "Escolha um tamanho restaurado até 512×512 px.",
+  unifiedImportFiniteLoop: "As repetições finitas são importadas como reprodução em ciclo.",
+  unifiedImportMetaMismatch: "A resolução registada não corresponde à imagem; as opções são estimadas a partir dos píxeis.",
+  unifiedImportSuccess: "Arte importada",
   spriteSheetFirstFrame: 'Primeiro quadro',
   spriteSheetLastFrame: 'Último quadro',
   navEditor: 'Editor',
@@ -646,6 +686,16 @@ const PT: PartialDictionary = {
 }
 
 const FR: PartialDictionary = {
+  unifiedImportHint: "Détection automatique : PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportUnsupportedErr: "Choisissez un format pris en charge : PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportDecoding: "Analyse de l’image…",
+  unifiedImportCancelled: "Importation annulée.",
+  unifiedImportInvalidImage: "Les données de l’image sont invalides ou endommagées.",
+  unifiedImportImageUnsupported: "Cet encodage ou cette taille n’est pas pris en charge.",
+  unifiedImportTooLarge: "Choisissez une taille restaurée de 512×512 px maximum.",
+  unifiedImportFiniteLoop: "Les répétitions limitées sont importées en lecture en boucle.",
+  unifiedImportMetaMismatch: "La résolution enregistrée ne correspond pas à l’image ; les options sont estimées à partir des pixels.",
+  unifiedImportSuccess: "Œuvre importée",
   spriteSheetFirstFrame: 'Première image',
   spriteSheetLastFrame: 'Dernière image',
   navEditor: 'Éditeur',
@@ -711,6 +761,16 @@ const FR: PartialDictionary = {
 }
 
 const DE: PartialDictionary = {
+  unifiedImportHint: "Automatische Erkennung: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportUnsupportedErr: "Wähle ein unterstütztes Format: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportDecoding: "Bild wird analysiert…",
+  unifiedImportCancelled: "Import abgebrochen.",
+  unifiedImportInvalidImage: "Die Bilddaten sind ungültig oder beschädigt.",
+  unifiedImportImageUnsupported: "Diese Bildkodierung oder Größe wird nicht unterstützt.",
+  unifiedImportTooLarge: "Wähle eine wiederhergestellte Größe bis 512×512 px.",
+  unifiedImportFiniteLoop: "Begrenzte Wiederholungen werden als Schleifenwiedergabe importiert.",
+  unifiedImportMetaMismatch: "Die gespeicherte Auflösung passt nicht zum Bild; die Optionen werden anhand der Pixel geschätzt.",
+  unifiedImportSuccess: "Werk importiert",
   spriteSheetFirstFrame: 'Erstes Einzelbild',
   spriteSheetLastFrame: 'Letztes Einzelbild',
   navEditor: 'Editor',
@@ -776,6 +836,16 @@ const DE: PartialDictionary = {
 }
 
 const RU: PartialDictionary = {
+  unifiedImportHint: "Автоматическое распознавание: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportUnsupportedErr: "Выберите поддерживаемый формат: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
+  unifiedImportDecoding: "Анализ изображения…",
+  unifiedImportCancelled: "Импорт отменён.",
+  unifiedImportInvalidImage: "Данные изображения повреждены или недействительны.",
+  unifiedImportImageUnsupported: "Кодировка или размер изображения не поддерживаются.",
+  unifiedImportTooLarge: "Выберите размер восстановления до 512×512 пикселей.",
+  unifiedImportFiniteLoop: "Конечные повторы импортируются как циклическое воспроизведение.",
+  unifiedImportMetaMismatch: "Записанное разрешение не соответствует изображению; варианты рассчитаны по пикселям.",
+  unifiedImportSuccess: "Работа импортирована",
   spriteSheetFirstFrame: 'Первый кадр',
   spriteSheetLastFrame: 'Последний кадр',
   navEditor: 'Редактор',

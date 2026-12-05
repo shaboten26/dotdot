@@ -601,7 +601,6 @@ export interface ToolSettings {
   lineSize: number
   lineShape: BrushShape
   lineDither: DitherPatternId
-  linePixelPerfect: boolean
 
   shapeType: ShapeSubTool
   shapeFilled: boolean

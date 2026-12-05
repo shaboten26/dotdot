@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { unzipSync } from 'fflate'
+import { unzipSync, zlibSync } from 'fflate'
 import { App } from '../App'
 import { db, resetAllAppData } from '../db/database'
-import { encodeRgbaToPng } from '../engine/compositor'
+import { encodeFramesToApngBytes, makePngChunk } from '../engine/apngEncoder'
+import { decodeApngAnimation } from '../engine/apngImport'
+import { decodeBmp, decodeIco } from '../engine/windowsBitmapImport'
+import { PNG_SIG, inspectStillImageForImport } from '../engine/pngImport'
+import { inspectRasterAnimation, prepareImportedGifAsIndexed } from '../engine/gifImport'
+import { encodeRgbaToPng, upscaleNearestNeighbor } from '../engine/compositor'
 import { encodeAnimatedGifSync } from '../engine/gifEncoder'
 import { encodeAsepriteBytes } from '../engine/aseprite'
 import {
@@ -135,6 +140,121 @@ describe('Unified Import, Multi-Format Export & Animated Detail Viewer (v2.6.x)'
     expect(detectArtworkFileKind('renamed.bin', gifBytes)).toBe('gif')
     expect(detectArtworkFileKind('renamed.bin', aseRes.bytes)).toBe('aseprite')
     expect(detectArtworkFileKind('unknown.txt', new Uint8Array([1, 2, 3]))).toBeNull()
+  })
+
+  const pixels = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 0, 0, 0, 255, 0, 128, 0, 0, 255, 255])
+
+  it('restores dotdot BMP and ICO exports and detects older exact block scaling', () => {
+    const enlarged = upscaleNearestNeighbor(pixels, 2, 2, 3)
+    const bmp = encodeRgbaToBmp32(enlarged.data, 6, 6, 3)
+    const ico = encodeRgba1xToIco(pixels, 2, 2, 3).icoBytes
+    expect(detectArtworkFileKind('renamed.bin', bmp)).toBe('bmp')
+    expect(detectArtworkFileKind('renamed.bin', ico)).toBe('ico')
+    for (const decoded of [decodeBmp(bmp), decodeIco(ico)]) {
+      expect(decoded.data).toEqual(enlarged.data)
+      expect(inspectStillImageForImport(decoded)).toMatchObject({ confidence: 'metadata', recommendedScale: 3 })
+    }
+    expect(inspectStillImageForImport(decodeBmp(encodeRgbaToBmp32(enlarged.data, 6, 6))))
+      .toMatchObject({ confidence: 'heuristic', recommendedScale: 3 })
+    const empty = new Uint8ClampedArray(6 * 6 * 4)
+    expect(decodeBmp(encodeRgbaToBmp32(empty, 6, 6, 3)).data).toEqual(empty)
+    expect(() => decodeBmp(bmp.subarray(0, 55))).toThrow('CORRUPT_')
+    expect(() => decodeIco(ico.subarray(0, 50))).toThrow('CORRUPT_')
+  })
+
+  it('imports top-down padded 24-bit BMP and legacy DIB-encoded ICO transparency', () => {
+    const bmp = new Uint8Array(62)
+    const view = new DataView(bmp.buffer)
+    bmp.set([0x42, 0x4d])
+    view.setUint32(10, 54, true)
+    view.setUint32(14, 40, true)
+    view.setInt32(18, 1, true)
+    view.setInt32(22, -2, true)
+    view.setUint16(26, 1, true)
+    view.setUint16(28, 24, true)
+    bmp.set([0, 0, 255, 0, 255, 0, 0, 0], 54)
+    expect([...decodeBmp(bmp).data]).toEqual([255, 0, 0, 255, 0, 0, 255, 255])
+
+    const ico = new Uint8Array(22 + 40 + 8)
+    const iconView = new DataView(ico.buffer)
+    ico.set([0, 0, 1, 0, 1, 0, 2, 1])
+    iconView.setUint32(14, 48, true)
+    iconView.setUint32(18, 22, true)
+    iconView.setUint32(22, 40, true)
+    iconView.setInt32(26, 2, true)
+    iconView.setInt32(30, 2, true)
+    iconView.setUint16(34, 1, true)
+    iconView.setUint16(36, 24, true)
+    // Two 24-bit pixels require eight bytes before the four-byte AND mask.
+    const complete = new Uint8Array(ico.length + 4)
+    complete.set(ico)
+    new DataView(complete.buffer).setUint32(14, 52, true)
+    complete.set([0, 0, 255, 255, 0, 0, 0, 0, 0x40, 0, 0, 0], 62)
+    expect([...decodeIco(complete).data]).toEqual([255, 0, 0, 255, 0, 0, 255, 0])
+  })
+
+  it('restores animated .png at original resolution and creates timed frames in IndexedDB', async () => {
+    const frames1x = [{ rgba: pixels, durationMs: 75 }, { rgba: pixels.slice().reverse(), durationMs: 135 }]
+    const bytes = encodeFramesToApngBytes({ width1x: 2, height1x: 2, frames1x, scale: 4, loop: false }).bytes
+    expect(detectArtworkFileKind('anim.png', bytes)).toBe('apng')
+    const decoded = await decodeApngAnimation(bytes)
+    const inspection = inspectRasterAnimation(decoded)
+    expect(inspection).toMatchObject({ confidence: 'metadata', recommendedScale: 4 })
+    expect(decoded.frames[0]?.rgba).toEqual(upscaleNearestNeighbor(pixels, 2, 2, 4).data)
+    const prepared = prepareImportedGifAsIndexed(decoded, inspection.recommendedScale)
+    expect(prepared).toMatchObject({ width: 2, height: 2, loopPlayback: false })
+    expect(prepared.frames.map((frame) => frame.durationMs)).toEqual([75, 135])
+    window.history.pushState({}, '', '/')
+    render(<App />)
+    fireEvent.click(await screen.findByTestId('gallery-import-menu-btn'))
+    const file = new File([bytes.slice().buffer], 'anim.png', { type: 'image/png' })
+    fireEvent.change(await screen.findByTestId('unified-import-file-input'), { target: { files: [file] } })
+    expect((await screen.findByTestId('import-gif-after-size')).textContent).toContain('2 × 2')
+    fireEvent.click(screen.getByTestId('unified-import-confirm-btn'))
+    await waitFor(async () => {
+      const project = await db.projects.toCollection().first()
+      expect(project).toMatchObject({ width: 2, height: 2, loopPlayback: false })
+      expect(project?.frames?.map((frame) => frame.durationMs)).toEqual([75, 135])
+    })
+  })
+
+  it('composites partial APNG frames over prior pixels and restores previous disposal', async () => {
+    const ihdr = Uint8Array.of(0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0)
+    function control(sequence: number, x: number, dispose: number, blend: number) {
+      const data = new Uint8Array(26)
+      const v = new DataView(data.buffer)
+      v.setUint32(0, sequence)
+      v.setUint32(4, 1)
+      v.setUint32(8, 1)
+      v.setUint32(12, x)
+      v.setUint16(20, 5)
+      data[24] = dispose
+      data[25] = blend
+      return makePngChunk('fcTL', data)
+    }
+    function frameData(sequence: number, rgba: number[]) {
+      const compressed = zlibSync(Uint8Array.of(0, ...rgba))
+      const bytes = new Uint8Array(4 + compressed.length)
+      new DataView(bytes.buffer).setUint32(0, sequence)
+      bytes.set(compressed, 4)
+      return makePngChunk('fdAT', bytes)
+    }
+    const bytes = Uint8Array.from([
+      ...PNG_SIG, ...makePngChunk('IHDR', ihdr),
+      ...makePngChunk('acTL', Uint8Array.of(0, 0, 0, 3, 0, 0, 0, 0)),
+      ...makePngChunk('IDAT', zlibSync(Uint8Array.of(0, 0, 255, 0, 255, 0, 255, 0, 255))),
+      ...control(0, 0, 0, 0), ...frameData(1, [255, 0, 0, 255]),
+      ...control(2, 0, 2, 1), ...frameData(3, [0, 0, 255, 128]),
+      ...control(4, 1, 0, 0), ...frameData(5, [255, 255, 255, 255]),
+      ...makePngChunk('IEND', new Uint8Array()),
+    ])
+    const decoded = await decodeApngAnimation(bytes)
+    expect(decoded.frames.map((frame) => [...frame.rgba])).toEqual([
+      [255, 0, 0, 255, 0, 0, 0, 0], [127, 0, 128, 255, 0, 0, 0, 0],
+      [255, 0, 0, 255, 255, 255, 255, 255],
+    ])
+    expect(decoded.frames[0]?.durationMs).toBe(50)
+    await expect(decodeApngAnimation(bytes.subarray(0, bytes.length - 3))).rejects.toThrow('CORRUPT_APNG')
   })
 
   it('3. Editor & Detail UX: hides Editor 3-line imports, shows `画像を出力` for 1f vs `アニメーションを出力` + `このフレームを出力` for >=2f, and animates multi-frame Detail preview', async () => {

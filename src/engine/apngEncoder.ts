@@ -1,5 +1,5 @@
 import { zlibSync } from 'fflate'
-import { upscaleNearestNeighbor } from './compositor'
+import { DOTDOT_PNG_META_KEYWORD, upscaleNearestNeighbor } from './compositor'
 
 const PNG_SIGNATURE = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -28,7 +28,7 @@ function computeCrc32(typeBytes: Uint8Array, data: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0
 }
 
-function makePngChunk(typeAscii: string, payload: Uint8Array): Uint8Array {
+export function makePngChunk(typeAscii: string, payload: Uint8Array): Uint8Array {
   const typeBytes = new Uint8Array(4)
   for (let i = 0; i < 4; i++) {
     typeBytes[i] = typeAscii.charCodeAt(i) & 0xff
@@ -95,6 +95,7 @@ export function encodeFramesToApngBytes(options: {
   height1x: number
   scale?: number
   loop?: boolean
+  embedMetadata?: boolean
 }): {
   bytes: Uint8Array
   outWidth: number
@@ -126,6 +127,12 @@ export function encodeFramesToApngBytes(options: {
   ihdr[11] = 0 // Adaptive filtering
   ihdr[12] = 0 // Non-interlaced
   chunks.push(makePngChunk('IHDR', ihdr))
+  if (options.embedMetadata !== false) {
+    const metadata = { app: 'dotdot', version: 1, originalWidth: options.width1x,
+      originalHeight: options.height1x, scale, exportedWidth: outWidth, exportedHeight: outHeight }
+    chunks.push(makePngChunk('tEXt', new TextEncoder().encode(`${DOTDOT_PNG_META_KEYWORD}\0${JSON.stringify(metadata)}`)))
+  }
+
 
   // 2. acTL (8 bytes: num_frames, num_plays — 0 means infinite loop, 1 means play once)
   const actl = new Uint8Array(8)

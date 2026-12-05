@@ -566,7 +566,8 @@ export function UnifiedExportModal({
         const bmp = encodeRgbaToBmp32(
           upscaled.data,
           upscaled.width,
-          upscaled.height
+          upscaled.height,
+          embedMeta ? selectedScale : undefined
         )
         return {
           blob: new Blob([bmp.slice().buffer], { type: 'image/bmp' }),
@@ -580,7 +581,8 @@ export function UnifiedExportModal({
           rgba1x,
           width,
           height,
-          selectedScale
+          selectedScale,
+          embedMeta
         )
         return {
           blob: new Blob([icoBytes.slice().buffer], { type: 'image/x-icon' }),
@@ -707,6 +709,7 @@ export function UnifiedExportModal({
         height1x: height,
         scale: selectedScale,
         loop,
+        embedMetadata: embedMeta,
       })
       const tagSuffix = selectedTag
         ? `_${selectedTag.name.replace(/[\\/:*?"<>|\s]+/g, '_')}`
@@ -1173,9 +1176,12 @@ export function UnifiedExportModal({
           </div>
         )}
 
-        {/* Metadata embedding toggle for PNG / GIF / PNG-ZIP */}
+        {/* Original-resolution metadata for supported raster formats */}
         {(activeFormat === 'png' ||
           activeFormat === 'gif' ||
+          activeFormat === 'apng' ||
+          activeFormat === 'bmp' ||
+          activeFormat === 'ico' ||
           activeFormat === 'png-zip') && (
           <div className="p-2 bg-[var(--bg-elevated)] border-2 border-[var(--border-pixel)] space-y-1">
             <PixelCheckbox

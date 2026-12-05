@@ -12,6 +12,7 @@ import type {
 import { hexToRgba, rgbaToHex } from './color'
 import {
   compositeLayers,
+  DOTDOT_PNG_META_KEYWORD,
   encodeRgbaToPng,
   exportCompositePngBytes,
   upscaleNearestNeighbor,
@@ -236,11 +237,14 @@ export function encodeFramesToAnimatedSvg(
 export function encodeRgbaToBmp32(
   rgba: Uint8ClampedArray | Uint8Array,
   width: number,
-  height: number
+  height: number,
+  resolutionScale?: number
 ): Uint8Array {
   const pixelBytes = width * height * 4
   const headerSize = 14 + 40
-  const totalSize = headerSize + pixelBytes
+  const hasMetadata = Number.isInteger(resolutionScale) && resolutionScale! > 0 &&
+    width % resolutionScale! === 0 && height % resolutionScale! === 0
+  const totalSize = headerSize + pixelBytes + (hasMetadata ? 12 : 0)
   const out = new Uint8Array(totalSize)
   const view = new DataView(out.buffer)
 
@@ -276,6 +280,10 @@ export function encodeRgbaToBmp32(
     }
   }
 
+  if (hasMetadata) {
+    out.set(new TextEncoder().encode('DOTBMP01'), dstOff)
+    view.setUint32(dstOff + 8, resolutionScale!, true)
+  }
   return out
 }
 
@@ -287,7 +295,8 @@ export function encodeRgba1xToIco(
   rgba1x: Uint8ClampedArray | Uint8Array,
   width1x: number,
   height1x: number,
-  requestedScale = 1
+  requestedScale = 1,
+  embedMetadata = true
 ): { icoBytes: Uint8Array; icoWidth: number; icoHeight: number } {
   const maxAllowedScale = Math.max(
     1,
@@ -300,10 +309,25 @@ export function encodeRgba1xToIco(
     height1x,
     scale
   )
-  // If 1x itself > 256 (defensive), clamp to 256
-  const icoWidth = Math.min(256, upscaled.width)
-  const icoHeight = Math.min(256, upscaled.height)
-  const pngPayload = encodeRgbaToPng(upscaled.data, icoWidth, icoHeight)
+  const ratio = Math.min(1, 256 / Math.max(upscaled.width, upscaled.height))
+  const icoWidth = Math.max(1, Math.round(upscaled.width * ratio))
+  const icoHeight = Math.max(1, Math.round(upscaled.height * ratio))
+  let pixels = upscaled.data
+  if (ratio < 1) {
+    pixels = new Uint8ClampedArray(icoWidth * icoHeight * 4)
+    for (let y = 0; y < icoHeight; y++) {
+      for (let x = 0; x < icoWidth; x++) {
+        const src = (Math.floor(y * upscaled.height / icoHeight) * upscaled.width +
+          Math.floor(x * upscaled.width / icoWidth)) * 4
+        pixels.set(upscaled.data.subarray(src, src + 4), (y * icoWidth + x) * 4)
+      }
+    }
+  }
+  const textChunks = embedMetadata && ratio === 1 ? {
+    [DOTDOT_PNG_META_KEYWORD]: JSON.stringify({ app: 'dotdot', version: 1,
+      originalWidth: width1x, originalHeight: height1x, scale, exportedWidth: icoWidth, exportedHeight: icoHeight }),
+  } : undefined
+  const pngPayload = encodeRgbaToPng(pixels, icoWidth, icoHeight, { textChunks })
 
   // ICONDIR (6 bytes) + ICONDIRENTRY (16 bytes) + PNG payload
   const out = new Uint8Array(22 + pngPayload.length)
