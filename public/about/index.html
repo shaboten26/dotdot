@@ -23,7 +23,7 @@
     <title>dotdotとは - 無料のドット絵・ピクセルアニメーション制作スタジオ | Pixel Art Studio</title>
     <meta
       name="description"
-      content="dotdot（ドットドット）は、スマートフォン・タブレット・PCのブラウザーからアカウント登録不要・無料で使えるドット絵・ピクセルアニメーション制作スタジオです。最大512×512px、100レイヤー、レイヤーグループ、パレット分析、.dotdot・Aseprite・PSD・GIF・APNG・WebM・MP4に対応。"
+      content="dotdot（ドットドット）は、スマートフォン・タブレット・PCのブラウザーからアカウント登録不要・無料で使えるドット絵・ピクセルアニメーション制作スタジオです。最大512×512px、描画レイヤー100枚、レイヤーグループ、パレット分析、PNG・APNG・GIF・BMP・ICO・Aseprite・.dotdotの読み込みに対応。"
     />
     <link rel="canonical" href="https://dotdot.shaboten.workers.dev/about/" />
 
@@ -435,15 +435,20 @@
         flex-wrap: wrap;
         gap: 14px;
       }
+      .topbar-inner { flex-wrap: wrap; }
+      .about-language { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .about-language[hidden] { display: none; }
+      .about-language select { max-width: 100%; font: inherit; }
     </style>
+    <script type="module" src="/about/about.mjs"></script>
   </head>
   <body>
     <header class="topbar">
       <div class="topbar-inner">
-        <a href="/" class="brand-link" aria-label="dotdot 作品一覧へ移動">
+        <a href="/" class="brand-link" aria-label="作品一覧へ移動" data-label="brand">
           <img
             src="/favicon.svg"
-            alt="dotdot アイコン"
+            alt=""
             width="32"
             height="32"
             class="brand-icon pixelated"
@@ -490,59 +495,48 @@
             <rect x="26" y="6" width="1" height="1" />
           </svg>
         </a>
-        <a href="/" class="btn btn-primary" data-testid="about-header-open-app">
-          スタジオを開く（無料）
-        </a>
+        <label class="about-language" hidden>
+          <span data-copy="language">表示言語</span>
+          <select id="about-language" class="btn">
+            <option value="ja" lang="ja">日本語</option>
+            <option value="en" lang="en">English</option>
+            <option value="ko" lang="ko">한국어</option>
+            <option value="zh-CN" lang="zh-CN">简体中文</option>
+            <option value="zh-TW" lang="zh-TW">繁體中文</option>
+            <option value="es" lang="es">Español</option>
+            <option value="pt" lang="pt">Português</option>
+            <option value="fr" lang="fr">Français</option>
+            <option value="de" lang="de">Deutsch</option>
+            <option value="ru" lang="ru">Русский</option>
+          </select>
+        </label>
+        <a href="/" class="btn btn-primary" data-testid="about-header-open-app" data-copy="open">スタジオを開く（無料）</a>
       </div>
     </header>
-
     <main class="container">
-      <!-- 1. dotdotとは -->
       <section class="panel hero" aria-labelledby="hero-heading">
         <div>
-          <span class="badge">無料 · アカウント登録不要 · スマホ / タブレット / PC対応</span>
-          <h1 id="hero-heading">
-            手のひらでもデスクトップでも描ける、<br />ドット絵・ピクセルアニメーション制作スタジオ
-          </h1>
-          <p>
-            <strong>dotdot（ドットドット）</strong>は、ブラウザーを開くだけですぐに描き始められる無料のドット絵・ピクセルアニメーション制作ソフトです。
-          </p>
-          <p class="lead">
-            スマートフォンの親指操作でも指先でドットが隠れない仮想カーソル方式と、PCでのキーボードショートカット・ドックパネル操作の両方に対応。レイヤー階層やフレームアニメーション、パレット分析まで1つのスタジオに備えています。
-          </p>
+          <span class="badge" data-copy="badge">無料・登録不要・スマホ／タブレット／PC対応</span>
+          <h1 id="hero-heading" data-copy="title">手のひらでもデスクトップでも描けるドット絵スタジオ</h1>
+          <p data-copy="intro">dotdotは、ブラウザーで無料で使えるドット絵・ピクセルアニメーション制作スタジオです。</p>
+          <p class="lead" data-copy="lead">レイヤー、アニメーション、パレット分析をひとつの場所で。</p>
           <div class="cta-row">
-            <a href="/" class="btn btn-primary">今すぐ作品を描く</a>
-            <a href="#features" class="btn">主な機能を見る</a>
-            <a href="#formats" class="btn">対応ファイル形式</a>
+            <a href="/" class="btn btn-primary" data-copy="start">今すぐ描く</a>
+            <a href="#features" class="btn" data-copy="features">主な機能</a>
+            <a href="#formats" class="btn" data-copy="formats">対応ファイル形式</a>
           </div>
         </div>
-
         <figure class="hero-artwork-frame" style="margin: 0">
-          <img
-            src="/ogp.png"
-            alt="dotdot 公式ピクセルアート（三日月と黒猫とディザリングの夜空）"
-            width="1024"
-            height="538"
-            class="pixelated"
-          />
-          <figcaption class="hero-caption">
-            <span>dotdot キービジュアル（インデックスカラー・ディザ表現）</span>
-            <span>PWA対応</span>
-          </figcaption>
+          <img src="/ogp.png" alt="三日月と黒猫のピクセルアート" data-alt="artwork" width="1200" height="630" class="pixelated" />
+          <figcaption class="hero-caption"><span data-copy="caption">dotdot キービジュアル</span><span data-copy="pwa">PWA対応</span></figcaption>
         </figure>
       </section>
-
       <div class="section-stack">
-        <!-- 画面構成・実際の操作イメージ -->
         <section class="panel" aria-labelledby="ui-overview-heading">
-          <h2 id="ui-overview-heading">端末に合わせた操作画面</h2>
-          <p class="lead">
-            スマートフォンでは「なぞってカーソル移動＋親指で描くボタン」、PCでは「マウス直接描画＋左右ドック・フローティングパネル」へと切り替わります。
-          </p>
-
+          <h2 id="ui-overview-heading" data-copy="workspace">端末に合わせた操作画面</h2>
           <div class="ui-diagram-grid">
             <div class="diagram-box">
-              <svg viewBox="0 0 160 104" shape-rendering="crispEdges" role="img" aria-label="スマートフォン向け親指操作画面の図解">
+              <svg viewBox="0 0 160 104" shape-rendering="crispEdges" aria-hidden="true">
                 <rect x="0" y="0" width="160" height="104" fill="#dfd6e4" />
                 <rect x="44" y="4" width="72" height="96" fill="#faf6f0" stroke="#66547a" stroke-width="2" />
                 <rect x="46" y="6" width="68" height="10" fill="#e8dfed" />
@@ -565,14 +559,11 @@
                 <rect x="48" y="76" width="64" height="20" fill="#6a529c" stroke="#2d2138" stroke-width="2" />
                 <rect x="70" y="84" width="20" height="4" fill="#fcfaf8" />
               </svg>
-              <h3>スマートフォン・タブレット：親指操作UI</h3>
-              <p class="lead" style="margin: 0">
-                画面上の仮想カーソルで狙った1ドットを確認しながら、画面下部の大きな「描く」ボタンで打点。2本指ピンチでの拡大縮小・パン移動と誤爆しない設計です。
-              </p>
+              <h3 data-copy="mobile">スマートフォン・タブレット</h3>
+              <p class="lead" data-copy="mobileBody">仮想カーソルでドットを狙い、「描く」ボタンで打点。2本指で拡大・移動できます。</p>
             </div>
-
             <div class="diagram-box">
-              <svg viewBox="0 0 160 104" shape-rendering="crispEdges" role="img" aria-label="PC向けドックパネルとタイムライン画面の図解">
+              <svg viewBox="0 0 160 104" shape-rendering="crispEdges" aria-hidden="true">
                 <rect x="0" y="0" width="160" height="104" fill="#dfd6e4" />
                 <rect x="8" y="6" width="144" height="92" fill="#faf6f0" stroke="#66547a" stroke-width="2" />
                 <rect x="10" y="8" width="140" height="10" fill="#e8dfed" />
@@ -594,271 +585,71 @@
                 <rect x="74" y="78" width="14" height="12" fill="#faf6f0" />
                 <rect x="90" y="78" width="14" height="12" fill="#faf6f0" />
               </svg>
-              <h3>PC：ドック・フローティングパネル＆ショートカット</h3>
-              <p class="lead" style="margin: 0">
-                レイヤー管理パネルや等倍・タイルライブプレビューを左右ドックまたは自由配置ウィンドウとして表示可能。キー割り当ての変更にも対応しています。
-              </p>
+              <h3 data-copy="desktop">PC</h3>
+              <p class="lead" data-copy="desktopBody">マウスで直接描画。ドックやフローティングパネルと、カスタマイズできるショートカットを使えます。</p>
             </div>
           </div>
         </section>
-
-        <!-- 2. 主な特徴 -->
         <section id="features" class="panel" aria-labelledby="features-heading">
-          <h2 id="features-heading">主な特徴</h2>
+          <h2 id="features-heading" data-copy="features">主な機能</h2>
           <ul class="spec-list">
-            <li class="spec-item">
-              <h3>最大512×512px・255色インデックスカラー</h3>
-              <p>
-                1×1pxの極小チップから512×512pxの1枚絵まで対応。透明スロット＋最大255色のインデックスカラー方式により、あとからの色調整や一括置換に強い設計です。
-              </p>
-            </li>
-            <li class="spec-item">
-              <h3>最大100レイヤー・レイヤーグループ</h3>
-              <p>
-                フォルダ階層によるレイヤーグループ管理、クリッピングマスク、乗算・加算・オーバーレイなど8種類の合成モード、複数レイヤーの一括移動・結合に対応。
-              </p>
-            </li>
-            <li class="spec-item">
-              <h3>アニメーションタイムライン・タグ</h3>
-              <p>
-                フレームごとのミリ秒（ms）指定、同じ絵を複数フレームで共有するリンクセル、歩行・待機などの区間を分けるアニメーションタグ、オニオンスキンを搭載。
-              </p>
-            </li>
-            <li class="spec-item">
-              <h3>パレット編集・CIELAB色分析</h3>
-              <p>
-                HSVホイール・RGB・HEX編集に加え、2色間のグラデーション中間色生成、明暗・補色提案、CIELAB色空間を用いた使用色割合の分析、Lospecパレット読込に対応。
-              </p>
-            </li>
-            <li class="spec-item">
-              <h3>対称描画・タイルプレビュー・ディザリング</h3>
-              <p>
-                左右・上下・4方向のシンメトリー描画、3×3 / 5×5 タイルプレビューとシームレス端折り返し、8段階のBayerディザパターン、ピクセルパーフェクト補正を完備。
-              </p>
-            </li>
-            <li class="spec-item">
-              <h3>選択範囲の変形・拡大縮小・Undo / Redo</h3>
-              <p>
-                同色・矩形・楕円選択、画面外へはみ出した画素も消えない移動、0.5×縮小 / 2×・3×・4×ニアレストネイバー拡大、パレット色での縁取り、ステップ数設定可能なUndo / Redoに対応。
-              </p>
-            </li>
-            <li class="spec-item">
-              <h3>WebGPUリアルタイム・カメラドット化</h3>
-              <p>
-                端末カメラの映像をその場でドット絵・指定パレットへ変換して新規作品として取り込めます。映像処理は端末内で完結し、外部へ送信されません。
-              </p>
-            </li>
-            <li class="spec-item">
-              <h3>12種類のレトロ配色テーマ・10言語UI</h3>
-              <p>
-                目に優しいライト系6種・ダーク系6種のテーマバリエーションと、日本語・英語・韓国語・中国語など10言語の表示切り替えを備えています。
-              </p>
-            </li>
+            <li class="spec-item"><h3 data-copy="canvas">最大512×512px・255色</h3><p data-copy="canvasBody">透明スロット付きのインデックスカラーで、パレット調整や色の一括置換ができます。</p></li>
+            <li class="spec-item"><h3 data-copy="layers">描画レイヤー100枚とグループ</h3><p data-copy="layersBody">グループは100枚に含みません。クリッピング、8種類の合成モード、複数レイヤーの一括操作に対応。</p></li>
+            <li class="spec-item"><h3 data-copy="animation">アニメーション</h3><p data-copy="animationBody">フレームごとの表示時間、リンクセル、タグ、オニオンスキン。</p></li>
+            <li class="spec-item"><h3 data-copy="tools">描画・選択・変形</h3><p data-copy="toolsBody">ピクセルパーフェクトな直線、対称描画、ディザ、タイルプレビュー、選択変形、Undo／Redo。HSV・RGB・HEX編集とCIELAB色分析にも対応。</p></li>
+            <li class="spec-item"><h3 data-copy="camera">カメラ取り込み</h3><p data-copy="cameraBody">WebGPUまたはCanvas 2Dで、映像を端末内でドット絵に変換。</p></li>
+            <li class="spec-item"><h3 data-copy="themes">12テーマ・10言語</h3><p data-copy="themesBody">ライト・ダーク各6テーマと10言語を切り替えられます。</p></li>
           </ul>
         </section>
-
-        <!-- 3. ファイル形式 -->
         <section id="formats" class="panel" aria-labelledby="formats-heading">
-          <h2 id="formats-heading">対応ファイル形式（読み込み／書き出し）</h2>
-          <p class="lead">
-            制作途中のレイヤーやアニメーションを保つプロジェクト保存から、SNS投稿・ゲームエンジン組み込み・他ソフト連携まで幅広く対応しています。読み込みと書き出しの対応範囲は以下の通りです。
-          </p>
-
+          <h2 id="formats-heading" data-copy="formats">対応ファイル形式</h2>
           <div class="format-table-wrap">
             <table>
-              <thead>
-                <tr>
-                  <th style="width: 24%">形式</th>
-                  <th style="width: 22%">対応区分</th>
-                  <th>保持される内容・主な用途</th>
-                </tr>
-              </thead>
+              <thead><tr><th scope="col" data-copy="format">形式</th><th scope="col" data-copy="access">対応</th><th scope="col" data-copy="details">用途</th></tr></thead>
               <tbody>
-                <tr>
-                  <td><strong>.dotdot</strong>（独自形式）</td>
-                  <td>
-                    <span class="tag-io">読み込み</span>
-                    <span class="tag-io">書き出し</span>
-                  </td>
-                  <td>
-                    レイヤー、レイヤーグループ、タイムライン、リンクセル、アニメーションタグ、パレット、Undo / Redo履歴まで完全保存・復元できる標準プロジェクト形式。
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>Aseprite</strong>（.ase / .aseprite）</td>
-                  <td>
-                    <span class="tag-io">読み込み</span>
-                    <span class="tag-io">書き出し</span>
-                  </td>
-                  <td>
-                    レイヤー構造、フレーム時間、リンクセル、パレット、アニメーションタグ（書き出し対応）を含む相互連携。
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>PNG</strong>（.png）</td>
-                  <td>
-                    <span class="tag-io">読み込み</span>
-                    <span class="tag-io">書き出し</span>
-                  </td>
-                  <td>
-                    整数倍ニアレストネイバー拡大（最大4000px）での書き出し。dotdotが出力した拡大PNGはメタデータから元の1×ドット解像度へ自動復元して読み込めます。
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>GIF</strong>（.gif）</td>
-                  <td>
-                    <span class="tag-io">読み込み</span>
-                    <span class="tag-io">書き出し</span>
-                  </td>
-                  <td>
-                    透過・ディザまたはマット背景付きのアニメーションGIF出力。読み込み時はフレーム分解と元ドット解像度の自動推定に対応。
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>APNG</strong>（.png）</td>
-                  <td>
-                    <span class="tag-io">書き出し専用</span>
-                  </td>
-                  <td>
-                    フルカラー・アルファ透過を維持したアニメーションPNG書き出し。
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>PSD</strong>（Photoshop .psd）</td>
-                  <td>
-                    <span class="tag-io">書き出し専用</span>
-                  </td>
-                  <td>
-                    各レイヤーの名前・表示状態・不透明度・ブレンドモードを維持したまま他ペイントソフトへ渡せるレイヤー付きPSD出力。
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>WebM / MP4</strong></td>
-                  <td>
-                    <span class="tag-io">書き出し専用</span>
-                  </td>
-                  <td>
-                    SNS投稿や動画編集ソフト向けに、くっきり拡大したピクセルアニメーションを動画ファイルとして出力。
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>SVG / WebP / BMP / JPEG / ICO</strong></td>
-                  <td>
-                    <span class="tag-io">書き出し専用</span>
-                  </td>
-                  <td>
-                    1ドット＝矩形パスのベクターSVG（静止画・アニメ）、Web向け軽量WebP、ファビコン用ICO、背景色指定JPEG、32bit BMP出力。
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>スプライトシート / 連番PNG ZIP</strong></td>
-                  <td>
-                    <span class="tag-io">書き出し専用</span>
-                  </td>
-                  <td>
-                    横一列・縦一列・グリッド配置のスプライトシートPNG＋フレーム座標JSON出力、およびゼロ埋め連番PNGのZIP一括出力。
-                  </td>
-                </tr>
-                <tr>
-                  <td><strong>環境パック ZIP</strong></td>
-                  <td>
-                    <span class="tag-io">読み込み</span>
-                    <span class="tag-io">書き出し</span>
-                  </td>
-                  <td>
-                    保存済みの全作品・カスタムパレット・スタンプ・環境設定を1つのZIPにまとめてバックアップ・別端末へ移行。
-                  </td>
-                </tr>
+              <tr><th scope="row"><strong>.dotdot / Aseprite (.ase / .aseprite)</strong></th><td><span class="tag-io" data-copy="both">読み込み／書き出し</span></td><td data-copy="projectBody">レイヤーとタイムラインを保存。.dotdot はUndo／Redo履歴も保持します。</td></tr>
+              <tr><th scope="row"><strong>PNG (.png)</strong></th><td><span class="tag-io" data-copy="both">読み込み／書き出し</span></td><td data-copy="rasterBody">静止画PNG。整数倍で拡大して書き出し、元解像度を復元できます。</td></tr>
+              <tr><th scope="row"><strong>GIF (.gif) / APNG (.apng / .png)</strong></th><td><span class="tag-io" data-copy="both">読み込み／書き出し</span></td><td data-copy="animBody">アニメーション。フレームと表示時間を読み込み、元解像度を復元できます。</td></tr>
+              <tr><th scope="row"><strong>BMP / ICO</strong></th><td><span class="tag-io" data-copy="both">読み込み／書き出し</span></td><td data-copy="windowsBody">静止画。元解像度を復元できます。複数サイズのICOは最大の対応画像を読み込みます。</td></tr>
+              <tr><th scope="row"><strong>PSD / SVG / WebP / JPEG</strong></th><td><span class="tag-io" data-copy="exportOnly">書き出し専用</span></td><td data-copy="expandedBody">レイヤー付きPSD、ベクターSVG、Web向け画像。</td></tr>
+              <tr><th scope="row"><strong>WebM / MP4</strong></th><td><span class="tag-io" data-copy="exportOnly">書き出し専用</span></td><td data-copy="videoBody">対応ブラウザーで動画を書き出せます。</td></tr>
+              <tr><th scope="row"><strong data-copy="sheet">スプライトシート・連番PNG ZIP</strong></th><td><span class="tag-io" data-copy="exportOnly">書き出し専用</span></td><td data-copy="sheetBody">座標JSON付きシートや連番PNGをゲーム制作などに利用できます。</td></tr>
+              <tr><th scope="row"><strong data-copy="backup">環境パック ZIP</strong></th><td><span class="tag-io" data-copy="both">読み込み／書き出し</span></td><td data-copy="backupBody">作品、パレット、設定などを一括バックアップ・復元。</td></tr>
               </tbody>
             </table>
           </div>
         </section>
-
-        <!-- 4. 保存・プライバシー -->
         <section id="privacy" class="panel" aria-labelledby="privacy-heading">
-          <h2 id="privacy-heading">保存方式とプライバシー</h2>
+          <h2 id="privacy-heading" data-copy="privacy">保存とプライバシー</h2>
           <ul class="spec-list">
-            <li class="spec-item">
-              <h3>ブラウザー内（IndexedDB）への自動保存</h3>
-              <p>
-                描いた作品・パレット・設定はお使いの端末のブラウザー内ストレージ（IndexedDB）に自動保存されます。運営サーバーへ作品データがアップロード・保存されることはありません。
-              </p>
-            </li>
-            <li class="spec-item">
-              <h3>アカウント登録不要・オフラインPWA対応</h3>
-              <p>
-                メールアドレス登録やログインなしで全機能を利用できます。ホーム画面やデスクトップにインストール（PWA）すれば、機内モードなどのオフライン環境でも制作を続けられます。
-              </p>
-            </li>
-            <li class="spec-item">
-              <h3>WebRTCによる1対1のデバイス間直接共有</h3>
-              <p>
-                スマートフォンとPCの間で作品を移したいときは、QRコードまたはルームコードで1対1のP2P接続（WebRTC DataChannel）を確立し、サーバーに作品データを残さず直接送受信できます。
-              </p>
-            </li>
-            <li class="spec-item">
-              <h3>定期バックアップも端末主導で安心</h3>
-              <p>
-                ブラウザーのデータ消去や機種変更に備え、「.dotdot」単体ファイルや「環境パックZIP」としていつでも手元のストレージへ書き出せます。
-              </p>
-            </li>
+            <li class="spec-item"><h3 data-copy="local">端末内に自動保存</h3><p data-copy="localBody">作品・パレット・設定をブラウザーのIndexedDBに保存し、運営サーバーには作品を保存しません。</p></li>
+            <li class="spec-item"><h3 data-copy="share">WebRTCで直接共有</h3><p data-copy="shareBody">QRコードやルームコードで1対1接続し、サーバーを経由せずに作品を転送します。</p></li>
+            <li class="spec-item"><h3 data-copy="offline">登録不要・オフライン対応</h3><p data-copy="offlineBody">PWAをインストールし、必要なファイルの取得後はオフラインでも制作できます。</p></li>
           </ul>
-
-          <div class="privacy-note">
-            <strong>ネットワーク通信に関する正確なご案内：</strong><br />
-            作品データは端末内に保存されますが、オンライン利用時には以下の通信が発生します。
-            <ul style="margin: 6px 0 0; padding-left: 20px">
-              <li>サービス改善のための匿名アクセス統計（Cloudflare Web Analytics）およびこの紹介ページでのWebフォント取得</li>
-              <li>利用者が「Lospec読込」を実行した際の Lospec 公開パレットAPI への取得リクエスト</li>
-              <li>利用者が「他のデバイスと通信（WebRTC共有）」を開始した際の接続仲介（シグナリング）通信（※接続確立後に切断され、作品データ自体はサーバーを通りません）</li>
-            </ul>
-          </div>
+          <div class="privacy-note"><h3 data-copy="network">オンライン通信</h3><p data-copy="networkBody">アクセス統計やこのページのWebフォント取得、任意のLospecパレット取得とWebRTC接続仲介にネットワークを使います。</p></div>
         </section>
-
-        <!-- 5. 利用開始 -->
         <section class="panel bottom-cta" aria-labelledby="start-heading">
-          <h2 id="start-heading" style="border-bottom: none; padding-bottom: 0">
-            アカウント登録不要。今すぐ最初の1枚を描き始めましょう
-          </h2>
-          <p class="lead" style="max-width: 620px; margin: 0 auto 18px">
-            16×16pxの小さなアイコンからアニメーション作品まで、スマートフォンでもPCでも同じURLからすぐに制作を始められます。
-          </p>
+          <h2 id="start-heading" data-copy="closing">最初の1枚を描きましょう</h2>
+          <p class="lead" data-copy="closingBody">小さなアイコンからピクセルアニメーションまで、同じブラウザーで始められます。</p>
           <div class="cta-row" style="justify-content: center">
-            <a href="/" class="btn btn-primary" data-testid="about-bottom-open-app">
-              dotdot を開いて描き始める
-            </a>
-            <a
-              href="https://github.com/shaboten26/dotdot"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-teal"
-            >
-              GitHub リポジトリを見る
-            </a>
+            <a href="/" class="btn btn-primary" data-testid="about-bottom-open-app" data-copy="start">今すぐ描く</a>
+            <a href="https://github.com/shaboten26/dotdot" target="_blank" rel="noopener noreferrer" class="btn btn-teal" data-copy="github">GitHub リポジトリを見る</a>
           </div>
         </section>
       </div>
     </main>
-
     <footer>
       <div class="footer-inner">
         <span>dotdot - Pixel Art Studio</span>
-        <nav class="footer-links" aria-label="フッターリンク">
-          <a href="/">スタジオ（作品一覧）へ戻る</a>
-          <a href="#features">主な特徴</a>
-          <a href="#formats">対応形式</a>
-          <a href="#privacy">保存とプライバシー</a>
-          <a
-            href="https://github.com/shaboten26/dotdot"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            GitHub
-          </a>
+        <nav class="footer-links" aria-label="フッターリンク" data-label="footer">
+          <a href="/" data-copy="brand">作品一覧へ移動</a>
+          <a href="#features" data-copy="features">主な機能</a>
+          <a href="#formats" data-copy="formats">対応ファイル形式</a>
+          <a href="#privacy" data-copy="privacy">保存とプライバシー</a>
+          <a href="https://github.com/shaboten26/dotdot" target="_blank" rel="noopener noreferrer">GitHub</a>
         </nav>
       </div>
     </footer>
-
     <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "c1df1c50a04846419589ae92faf6a97f"}'></script><!-- End Cloudflare Web Analytics -->
   </body>
 </html>

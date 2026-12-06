@@ -1615,7 +1615,7 @@ export function SettingsPage() {
               </button>
 
               <a
-                href="/about/"
+                href={`/about/?lang=${encodeURIComponent(settings.language)}`}
                 className="w-full sm:w-auto min-h-[40px] px-3.5 pixel-btn text-xs font-bold flex items-center justify-center gap-1.5 max-w-full overflow-hidden"
                 data-testid="settings-about-link"
               >

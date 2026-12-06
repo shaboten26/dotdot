@@ -891,7 +891,7 @@ export const TRANSLATIONS = {
 
     // Unified Import & Multi-Format Export (v2.6.x UX Streamlining)
     unifiedImportTitle: '作品を読み込む',
-    unifiedImportSelectFile: 'ファイルを選択（.dotdot / PNG / GIF / Aseprite）',
+    unifiedImportSelectFile: 'ファイルを読み込む',
     exportImageBtn: '画像を出力',
     exportAnimationBtn: 'アニメーションを出力',
     exportCurrentFrameBtn: 'このフレームを出力',
@@ -1861,7 +1861,7 @@ export const TRANSLATIONS = {
 
     // Unified Import & Multi-Format Export (v2.6.x UX Streamlining)
     unifiedImportTitle: 'Import Artwork',
-    unifiedImportSelectFile: 'Choose File (.dotdot / PNG / GIF / Aseprite)',
+    unifiedImportSelectFile: 'Import file',
     exportImageBtn: 'Export Image',
     exportAnimationBtn: 'Export Animation',
     exportCurrentFrameBtn: 'Export This Frame',
@@ -2831,7 +2831,7 @@ export const TRANSLATIONS = {
 
     // Unified Import & Multi-Format Export (v2.6.x UX Streamlining)
     unifiedImportTitle: '작품 불러오기',
-    unifiedImportSelectFile: '파일 선택 (PNG / GIF / Aseprite)',
+    unifiedImportSelectFile: '파일 불러오기',
     exportImageBtn: '이미지 출력',
     exportAnimationBtn: '애니메이션 출력',
     exportCurrentFrameBtn: '이 프레임 출력',

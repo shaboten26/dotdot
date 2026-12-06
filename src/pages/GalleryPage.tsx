@@ -344,12 +344,13 @@ export function GalleryPage() {
             <button
               type="button"
               onClick={() => setImportModalOpen(true)}
-              title={t('importArtworkBtn')}
+              aria-label={t('unifiedImportSelectFile')}
+              title={t('unifiedImportSelectFile')}
               className="pixel-btn min-h-[44px] min-w-[40px] sm:min-w-[44px] px-2 sm:px-2.5 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
               data-testid="gallery-import-menu-btn"
             >
               <PixelIcon name="upload" size={15} />
-              <span className="hidden sm:inline whitespace-nowrap">{t('importArtworkBtn')}</span>
+              <span className="hidden sm:inline whitespace-nowrap">{t('unifiedImportSelectFile')}</span>
             </button>
 
             <button
@@ -626,7 +627,7 @@ export function GalleryPage() {
               </button>
 
               <a
-                href="/about/"
+                href={`/about/?lang=${encodeURIComponent(settings.language)}`}
                 className="text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-4 inline-flex items-center gap-1 mt-1"
                 data-testid="empty-gallery-about-link"
               >
@@ -768,7 +769,7 @@ export function GalleryPage() {
               </div>
               <div className="mt-6 pt-3 border-t border-[var(--border-subtle)] flex justify-center">
                 <a
-                  href="/about/"
+                  href={`/about/?lang=${encodeURIComponent(settings.language)}`}
                   className="text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-4 inline-flex items-center gap-1.5"
                   data-testid="gallery-footer-about-link"
                 >

@@ -4,6 +4,7 @@ import type { TranslationKey } from './translations'
 type PartialDictionary = Partial<Record<TranslationKey, string>>
 
 const ZH_CN: PartialDictionary = {
+  unifiedImportSelectFile: '导入文件',
   unifiedImportHint: "自动识别：PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportUnsupportedErr: "请选择支持的格式：PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportDecoding: "正在解析图像…",
@@ -247,7 +248,6 @@ const ZH_CN: PartialDictionary = {
 
   importArtworkBtn: '导入',
   unifiedImportTitle: '导入作品',
-  unifiedImportSelectFile: '选择文件 (.dotdot / PNG / GIF / Aseprite)',
   exportImageBtn: '导出图像',
   exportAnimationBtn: '导出动画',
   exportCurrentFrameBtn: '导出当前帧',
@@ -266,6 +266,7 @@ const ZH_CN: PartialDictionary = {
 }
 
 const ZH_TW: PartialDictionary = {
+  unifiedImportSelectFile: '匯入檔案',
   unifiedImportHint: "自動辨識：PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportUnsupportedErr: "請選擇支援的格式：PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportDecoding: "正在解析影像…",
@@ -396,7 +397,6 @@ const ZH_TW: PartialDictionary = {
 
   importArtworkBtn: '匯入',
   unifiedImportTitle: '匯入作品',
-  unifiedImportSelectFile: '選擇檔案 (.dotdot / PNG / GIF / Aseprite)',
   exportImageBtn: '匯出圖像',
   exportAnimationBtn: '匯出動畫',
   exportCurrentFrameBtn: '匯出目前影格',
@@ -406,6 +406,7 @@ const ZH_TW: PartialDictionary = {
 }
 
 const ES: PartialDictionary = {
+  unifiedImportSelectFile: 'Importar archivo',
   unifiedImportHint: "Detecta automáticamente: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportUnsupportedErr: "Elige un formato compatible: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportDecoding: "Analizando imagen…",
@@ -557,6 +558,7 @@ const ES: PartialDictionary = {
 }
 
 const PT: PartialDictionary = {
+  unifiedImportSelectFile: 'Importar ficheiro',
   unifiedImportHint: "Deteta automaticamente: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportUnsupportedErr: "Escolha um formato compatível: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportDecoding: "A analisar a imagem…",
@@ -686,6 +688,7 @@ const PT: PartialDictionary = {
 }
 
 const FR: PartialDictionary = {
+  unifiedImportSelectFile: 'Importer un fichier',
   unifiedImportHint: "Détection automatique : PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportUnsupportedErr: "Choisissez un format pris en charge : PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportDecoding: "Analyse de l’image…",
@@ -761,6 +764,7 @@ const FR: PartialDictionary = {
 }
 
 const DE: PartialDictionary = {
+  unifiedImportSelectFile: 'Datei importieren',
   unifiedImportHint: "Automatische Erkennung: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportUnsupportedErr: "Wähle ein unterstütztes Format: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportDecoding: "Bild wird analysiert…",
@@ -836,6 +840,7 @@ const DE: PartialDictionary = {
 }
 
 const RU: PartialDictionary = {
+  unifiedImportSelectFile: 'Импортировать файл',
   unifiedImportHint: "Автоматическое распознавание: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportUnsupportedErr: "Выберите поддерживаемый формат: PNG / APNG / GIF / BMP / ICO / Aseprite (.ase / .aseprite) / .dotdot",
   unifiedImportDecoding: "Анализ изображения…",

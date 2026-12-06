@@ -1,3 +1,5 @@
+// @ts-expect-error The static about page uses browser-native JavaScript.
+import { locales, selectLocale } from '../../public/about/locales.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, beforeEach } from 'vitest'
@@ -5,7 +7,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from '../App'
 import { SelectionReadyBar, ActiveMoveBar } from '../components/editor/ToolPanels'
 import { I18nContext } from '../i18n/I18nContext'
-import { APP_VERSION, db, resetAllAppData } from '../db/database'
+import { APP_VERSION, db, resetAllAppData, SUPPORTED_LANGUAGE_CODES } from '../db/database'
 import { createPixelBuffer, TRANSPARENT_INDEX } from '../engine/pixelBuffer'
 import {
   computeScaledSelectionPlacement,
@@ -54,7 +56,7 @@ describe('v3.2.2 Transform Selected Pixels (Drawn Content Only, Non-Integer Slid
   })
 
   it('1. Transform Selected Pixels scales ONLY drawn non-transparent pixels inside a loose selection (NEVER growing an empty selection box)', async () => {
-    expect(APP_VERSION).toBe('3.2.4')
+    expect(APP_VERSION).toBe('3.2.5')
 
     const jaCtx = {
       language: 'ja' as const,
@@ -309,6 +311,42 @@ describe('v3.2.2 Transform Selected Pixels (Drawn Content Only, Non-Integer Slid
     }
   })
 
+  it('covers all studio languages and keeps the Japanese static fallback readable', () => {
+    const html = fs.readFileSync(path.resolve('public/about/index.html'), 'utf8')
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const options = [...doc.querySelectorAll<HTMLOptionElement>('#about-language option')]
+    expect(options.map((option) => option.value)).toEqual(SUPPORTED_LANGUAGE_CODES)
+    const fields = [...doc.querySelectorAll<HTMLElement>('[data-copy], [data-label], [data-alt]')]
+    for (const language of SUPPORTED_LANGUAGE_CODES) {
+      for (const field of fields) {
+        const key = field.dataset.copy ?? field.dataset.label ?? field.dataset.alt
+        expect(locales[language][key!], `${language}/${key}`).toBeTruthy()
+        if (language === 'ja' && field.dataset.copy) expect(field.textContent).toBe(locales.ja[key!])
+      }
+    }
+    expect(doc.documentElement.lang).toBe('ja')
+    expect(doc.querySelector('#formats')?.textContent).toContain('BMP / ICO')
+    expect(selectLocale(['xx-XX', 'fr-CA', 'ja'])).toBe('fr')
+    expect(selectLocale(['zh-Hant-HK'])).toBe('zh-TW')
+    expect(selectLocale(['zh-Hans'])).toBe('zh-CN')
+    expect(selectLocale(['xx-XX'])).toBe('en')
+  })
+
+  it('passes the saved studio language to the about page', async () => {
+    await db.settings.update('app-settings', { language: 'fr' })
+    try {
+      render(<App />)
+      await waitFor(() => {
+        expect(window.localStorage.getItem('dotdot-app-language')).toBe('fr')
+        const link = screen.queryByTestId('empty-gallery-about-link') ??
+          screen.queryByTestId('gallery-footer-about-link')
+        expect(link?.getAttribute('href')).toBe('/about/?lang=fr')
+      })
+    } finally {
+      window.localStorage.removeItem('dotdot-app-language')
+    }
+  })
+
   it('3. SEO, OGP, Google Search Console tag, viewport lock, robots.txt, sitemap.xml, llms.txt, and /about/index.html are properly configured', async () => {
     const rootDir = path.resolve(__dirname, '../..')
     const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8')
@@ -359,11 +397,11 @@ describe('v3.2.2 Transform Selected Pixels (Drawn Content Only, Non-Integer Slid
       const link =
         screen.queryByTestId('empty-gallery-about-link') ??
         screen.queryByTestId('gallery-footer-about-link')
-      expect(link?.getAttribute('href')).toBe('/about/')
+      expect(link?.getAttribute('href')).toBe('/about/?lang=ja')
     })
 
     fireEvent.click(screen.getByTestId('gallery-settings-btn'))
     const settingsAbout = await screen.findByTestId('settings-about-link')
-    expect(settingsAbout.getAttribute('href')).toBe('/about/')
+    expect(settingsAbout.getAttribute('href')).toBe('/about/?lang=ja')
   })
 })

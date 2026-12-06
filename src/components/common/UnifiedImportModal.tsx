@@ -619,7 +619,7 @@ export function UnifiedImportModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/png,image/apng,image/gif,image/bmp,image/x-icon,image/vnd.microsoft.icon,.png,.apng,.gif,.bmp,.ico,.ase,.aseprite,.dotdot,application/octet-stream"
+            accept="image/png,image/apng,image/gif,image/bmp,image/x-ms-bmp,image/x-icon,image/vnd.microsoft.icon,.png,.apng,.gif,.bmp,.ico,.ase,.aseprite,.dotdot"
             onChange={(e) => {
               const f = e.target.files?.[0] ?? null
               void handleFileSelected(f)

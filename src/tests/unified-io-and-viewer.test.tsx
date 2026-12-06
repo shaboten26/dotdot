@@ -206,9 +206,16 @@ describe('Unified Import, Multi-Format Export & Animated Detail Viewer (v2.6.x)'
     expect(prepared.frames.map((frame) => frame.durationMs)).toEqual([75, 135])
     window.history.pushState({}, '', '/')
     render(<App />)
-    fireEvent.click(await screen.findByTestId('gallery-import-menu-btn'))
+    const importButton = await screen.findByTestId('gallery-import-menu-btn')
+    expect(importButton.textContent).toBe('ファイルを読み込む')
+    fireEvent.click(importButton)
+    expect((await screen.findByTestId('unified-import-choose-btn')).textContent).toBe('ファイルを読み込む')
+    const input = await screen.findByTestId<HTMLInputElement>('unified-import-file-input')
+    expect(input.accept.split(',').filter((type) => type.startsWith('.'))).toEqual([
+      '.png', '.apng', '.gif', '.bmp', '.ico', '.ase', '.aseprite', '.dotdot',
+    ])
     const file = new File([bytes.slice().buffer], 'anim.png', { type: 'image/png' })
-    fireEvent.change(await screen.findByTestId('unified-import-file-input'), { target: { files: [file] } })
+    fireEvent.change(input, { target: { files: [file] } })
     expect((await screen.findByTestId('import-gif-after-size')).textContent).toContain('2 × 2')
     fireEvent.click(screen.getByTestId('unified-import-confirm-btn'))
     await waitFor(async () => {

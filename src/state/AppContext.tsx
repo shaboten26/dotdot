@@ -261,6 +261,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     settings.uiSize,
   ])
 
+  // Mirror only the resolved language for the static about page (no artwork or other settings).
+  useEffect(() => {
+    if (!ready) return
+    try {
+      window.localStorage.setItem('dotdot-app-language', settings.language)
+    } catch {
+      // The gallery and settings links still pass the language in the URL.
+    }
+  }, [ready, settings.language])
+
   const refreshPalettes = useCallback(async () => {
     const list = await db.palettes.orderBy('order').toArray()
     if (!mountedRef.current) return
