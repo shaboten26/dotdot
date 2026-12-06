@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from '../App'
 import {
   APP_VERSION,
@@ -112,7 +112,7 @@ describe('v3.2.0 Full Feature Verification (main)', () => {
     // Spotlight dark cutout overlay is rendered while tutorial is active
     const backdrop = await screen.findByTestId('tutorial-spotlight-backdrop')
     expect(backdrop).toBeTruthy()
-    expect(backdrop.querySelector('svg path')).toBeTruthy()
+    await waitFor(() => expect(backdrop.querySelector('svg path')).toBeTruthy())
   })
 
   it('3. Layer Groups composite recursively with group opacity/visibility AND export valid Photoshop .psd with lsdk group dividers & luni UTF-16 names', () => {
