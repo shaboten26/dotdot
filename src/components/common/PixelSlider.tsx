@@ -15,6 +15,7 @@ export interface PixelSliderProps {
   showStepButtons?: boolean
   className?: string
   testId?: string
+  trackGradient?: string
 }
 
 function roundToStepPrecision(val: number, step: number): number {
@@ -45,6 +46,7 @@ export function PixelSlider({
   showStepButtons = true,
   className = '',
   testId,
+  trackGradient,
 }: PixelSliderProps) {
   const trackRef = useRef<HTMLDivElement | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -194,6 +196,15 @@ export function PixelSlider({
             aria-hidden="true"
           />
         </div>
+
+        {trackGradient && (
+          <div
+            aria-hidden="true"
+            data-slider-gradient=""
+            style={{ backgroundImage: trackGradient }}
+            className="absolute inset-x-0 bottom-0 h-1.5 rounded-full ring-1 ring-[var(--border-subtle)] pointer-events-none"
+          />
+        )}
 
         {/* Crisp Rectangular Square-ish Pixel Thumb (fixed aspect, never stretched) */}
         <div

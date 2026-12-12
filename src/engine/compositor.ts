@@ -14,7 +14,7 @@ import {
   findNearestFixedIndex,
   normalizeProjectPalette,
 } from './indexedPalette'
-import { extractLayerCanvasView } from './pixelBuffer'
+import { extractLayerCanvasView, getPixelIndex, isInBounds } from './pixelBuffer'
 
 /** Maximum number of drawable layers; layer groups do not count. */
 export const MAX_LAYERS = 100
@@ -315,6 +315,74 @@ function compositeLayerSiblingList(
   }
 }
 
+function buildLayerForest(layers: readonly LayerRuntime[]) {
+  const validGroupIds = new Set<string>()
+  for (const l of layers) {
+    if (l.kind === 'group') validGroupIds.add(l.id)
+  }
+
+  const childrenByParent = new Map<string, LayerRuntime[]>()
+  const roots: LayerRuntime[] = []
+
+  for (const l of layers) {
+    const pid = l.parentId && validGroupIds.has(l.parentId) && l.parentId !== l.id
+      ? l.parentId
+      : null
+    if (pid) {
+      const arr = childrenByParent.get(pid) ?? []
+      arr.push(l)
+      childrenByParent.set(pid, arr)
+    } else {
+      roots.push(l)
+    }
+  }
+
+  return { roots, childrenByParent }
+}
+
+/** Sample the underlying indexed paint, not the color produced by blend modes. */
+export function sampleUnblendedPixelIndex(
+  layers: readonly LayerRuntime[],
+  width: number,
+  height: number,
+  x: number,
+  y: number
+): number {
+  if (!isInBounds(x, y, width, height)) return TRANSPARENT_INDEX
+  const { roots, childrenByParent } = buildLayerForest(layers)
+  const read = (layer: LayerRuntime) => layer.visible && layer.opacity > 0
+    ? getPixelIndex(layer.data, layer.dataWidth ?? width, layer.dataHeight ?? height,
+        x - (layer.offsetX ?? 0), y - (layer.offsetY ?? 0))
+    : TRANSPARENT_INDEX
+  const apply = (below: number, source: number, layer: LayerRuntime) =>
+    source !== TRANSPARENT_INDEX && (layer.blendMode === 'normal' || below === TRANSPARENT_INDEX)
+      ? source : below
+
+  const sampleSiblings = (siblings: readonly LayerRuntime[]): number => {
+    let result = TRANSPARENT_INDEX
+    for (let i = 0; i < siblings.length; i++) {
+      const base = siblings[i]!
+      if (base.kind === 'group') {
+        if (base.visible && base.opacity > 0) {
+          result = apply(result, sampleSiblings(childrenByParent.get(base.id) ?? []), base)
+        }
+        continue
+      }
+      let source = read(base)
+      // A clipped layer only contributes where its base has paint.
+      while (i + 1 < siblings.length) {
+        const clipped = siblings[i + 1]!
+        if (clipped.kind === 'group' || !clipped.clipping) break
+        i++
+        if (source !== TRANSPARENT_INDEX) source = apply(source, read(clipped), clipped)
+      }
+      result = apply(result, source, base)
+    }
+    return result
+  }
+  return sampleSiblings(roots)
+}
+
 /**
  * Composite all 1-byte Indexed Color layers & hierarchical Layer Groups from bottom (`index 0`) to top (`layers.length - 1`)
  * into a temporary `Uint8ClampedArray` RGBA buffer (`width * height * 4`) for viewport display or export.
@@ -346,26 +414,7 @@ export function compositeLayers(
     return result
   }
 
-  const validGroupIds = new Set<string>()
-  for (const l of layers) {
-    if (l.kind === 'group') validGroupIds.add(l.id)
-  }
-
-  const childrenByParent = new Map<string, LayerRuntime[]>()
-  const roots: LayerRuntime[] = []
-
-  for (const l of layers) {
-    const pid = l.parentId && validGroupIds.has(l.parentId) && l.parentId !== l.id
-      ? l.parentId
-      : null
-    if (pid) {
-      const arr = childrenByParent.get(pid) ?? []
-      arr.push(l)
-      childrenByParent.set(pid, arr)
-    } else {
-      roots.push(l)
-    }
-  }
+  const { roots, childrenByParent } = buildLayerForest(layers)
 
   compositeLayerSiblingList(
     roots,

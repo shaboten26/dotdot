@@ -234,32 +234,30 @@ export function useLongPressReorder({
         ? resolveTargetAt(e.clientX, e.clientY)
         : null
 
-      setDragState((curr) => {
-        if (!cancelled && curr) {
-          const effectiveOverId = finalHover?.id ?? curr.overId
-          const effectivePos =
-            finalHover?.dropPosition ?? curr.dropPosition ?? 'before'
-          if (curr.draggingId !== effectiveOverId) {
-            if (onTreeDropRef.current) {
-              onTreeDropRef.current(
-                curr.draggingId,
-                effectiveOverId,
-                effectivePos
-              )
-            } else {
-              const list = [...idsRef.current]
-              const from = list.indexOf(curr.draggingId)
-              const to = list.indexOf(effectiveOverId)
-              if (from >= 0 && to >= 0) {
-                list.splice(from, 1)
-                list.splice(to, 0, curr.draggingId)
-                onReorderRef.current(list)
-              }
+      if (!cancelled) {
+        const effectiveOverId = finalHover?.id ?? dragState.overId
+        const effectivePos =
+          finalHover?.dropPosition ?? dragState.dropPosition ?? 'before'
+        if (dragState.draggingId !== effectiveOverId) {
+          if (onTreeDropRef.current) {
+            onTreeDropRef.current(
+              dragState.draggingId,
+              effectiveOverId,
+              effectivePos
+            )
+          } else {
+            const list = [...idsRef.current]
+            const from = list.indexOf(dragState.draggingId)
+            const to = list.indexOf(effectiveOverId)
+            if (from >= 0 && to >= 0) {
+              list.splice(from, 1)
+              list.splice(to, 0, dragState.draggingId)
+              onReorderRef.current(list)
             }
           }
         }
-        return null
-      })
+      }
+      setDragState(null)
 
       window.setTimeout(() => {
         suppressClickRef.current = false

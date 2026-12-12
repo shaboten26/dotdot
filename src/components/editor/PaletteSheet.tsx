@@ -134,8 +134,13 @@ export function PaletteSheet({
   const currentHex =
     palette.colors[editableColorIndex] ?? palette.colors[0] ?? '#000000'
   const rgb = hexToRgba(currentHex)
-  const [hsv, setHsv] = useState(() => hexToHsv(currentHex))
-  const [hexInput, setHexInput] = useState(currentHex)
+  // Keep the exact HSV intent for our own RGB updates, including hue at S=0/V=0.
+  const [hsvEdit, setHsvEdit] = useState<{
+    index: number; hex: string; hsv: ReturnType<typeof hexToHsv>
+  } | null>(null)
+  const hsv = hsvEdit?.index === editableColorIndex && hsvEdit.hex === currentHex
+    ? hsvEdit.hsv : hexToHsv(currentHex)
+  const [hexDraft, setHexDraft] = useState<string | null>(null)
   const [nameInput, setNameInput] = useState(palette.name)
   const [lospecOpen, setLospecOpen] = useState(false)
   const nameInputRef = useRef<HTMLInputElement | null>(null)
@@ -143,9 +148,12 @@ export function PaletteSheet({
   const skipNextBlurCommitRef = useRef(false)
 
   useEffect(() => {
-    setHsv(hexToHsv(currentHex))
-    setHexInput(currentHex)
-  }, [currentHex, editableColorIndex])
+    setHsvEdit((prev) => prev?.index === editableColorIndex && prev.hex === currentHex && open && !isTransparentSelected ? prev : null)
+  }, [currentHex, editableColorIndex, open, isTransparentSelected])
+
+  useEffect(() => {
+    setHexDraft(null)
+  }, [editableColorIndex, open, tab, isTransparentSelected])
 
   useEffect(() => {
     setNameInput(palette.name)
@@ -154,7 +162,7 @@ export function PaletteSheet({
   const commitActiveColorHex = (nextHex: string) => {
     if (isTransparentSelected) return
     const norm = normalizeHex(nextHex)
-    if (!norm) return
+    if (!norm || norm === currentHex) return
     if (
       Array.isArray(palette.colorTable) &&
       Array.isArray(palette.displayOrder) &&
@@ -178,9 +186,8 @@ export function PaletteSheet({
     const h = Math.max(0, Math.min(360, Math.round(nextH)))
     const s = Math.max(0, Math.min(100, Math.round(nextS)))
     const v = Math.max(0, Math.min(100, Math.round(nextV)))
-    setHsv({ h, s, v })
     const hex = hsvToHex(h, s, v)
-    setHexInput(hex)
+    setHsvEdit({ index: editableColorIndex, hex, hsv: { h, s, v } })
     commitActiveColorHex(hex)
   }
 
@@ -191,19 +198,19 @@ export function PaletteSheet({
       g: clampByte(g),
       b: clampByte(b),
     })
-    setHexInput(hex)
-    setHsv(hexToHsv(hex))
-    commitActiveColorHex(hex)
+    applyHex(hex)
   }
 
-  const handleHexInputChange = (raw: string) => {
-    if (isTransparentSelected) return
-    setHexInput(raw)
+  const applyHex = (raw: string) => {
     const norm = normalizeHex(raw)
-    if (norm) {
-      setHsv(hexToHsv(norm))
-      commitActiveColorHex(norm)
-    }
+    if (!norm || isTransparentSelected || norm === currentHex) return
+    const next = hexToHsv(norm)
+    setHsvEdit({
+      index: editableColorIndex,
+      hex: norm,
+      hsv: { h: next.s === 0 ? hsv.h : next.h, s: next.v === 0 ? hsv.s : next.s, v: next.v },
+    })
+    commitActiveColorHex(norm)
   }
 
   const handleAddColor = () => {
@@ -684,6 +691,7 @@ export function PaletteSheet({
                     min={0}
                     max={360}
                     value={hsv.h}
+                    gradient={[0, 60, 120, 180, 240, 300, 360].map((h) => hsvToHex(h, hsv.s, hsv.v))}
                     onChange={(val) => handleHsvChange(val, hsv.s, hsv.v)}
                   />
                   <SliderNumberRow
@@ -691,6 +699,7 @@ export function PaletteSheet({
                     min={0}
                     max={100}
                     value={hsv.s}
+                    gradient={[hsvToHex(hsv.h, 0, hsv.v), hsvToHex(hsv.h, 100, hsv.v)]}
                     onChange={(val) => handleHsvChange(hsv.h, val, hsv.v)}
                   />
                   <SliderNumberRow
@@ -698,6 +707,7 @@ export function PaletteSheet({
                     min={0}
                     max={100}
                     value={hsv.v}
+                    gradient={[hsvToHex(hsv.h, hsv.s, 0), hsvToHex(hsv.h, hsv.s, 100)]}
                     onChange={(val) => handleHsvChange(hsv.h, hsv.s, val)}
                   />
                 </div>
@@ -731,13 +741,28 @@ export function PaletteSheet({
 
               {tab === 'hex' && (
                 <div className="flex items-center gap-2">
-                  <label className="text-xs font-bold text-[var(--text-secondary)] shrink-0">
+                  <label htmlFor="palette-hex-input" className="text-xs font-bold text-[var(--text-secondary)] shrink-0">
                     {t('hexCode')}
                   </label>
                   <input
                     type="text"
-                    value={hexInput}
-                    onChange={(e) => handleHexInputChange(e.target.value)}
+                    id="palette-hex-input"
+                    value={hexDraft ?? currentHex}
+                    onChange={(e) => setHexDraft(e.currentTarget.value)}
+                    onBlur={(e) => {
+                      if (hexDraft !== null) applyHex(e.currentTarget.value)
+                      setHexDraft(null)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.defaultPrevented) return
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        e.currentTarget.blur()
+                      } else if (e.key === 'Escape' && hexDraft !== null) {
+                        e.stopPropagation()
+                        setHexDraft(null)
+                      }
+                    }}
                     placeholder="#RRGGBB"
                     maxLength={7}
                     className="flex-1 min-h-[38px] px-3 text-sm pixel-input uppercase"
@@ -753,7 +778,7 @@ export function PaletteSheet({
                       type="color"
                       value={currentHex}
                       aria-label={t('hexCode')}
-                      onChange={(e) => handleHexInputChange(e.target.value)}
+                      onChange={(e) => applyHex(e.currentTarget.value)}
                       className="sr-only"
                     />
                   </label>
@@ -923,12 +948,14 @@ function SliderNumberRow({
   max,
   value,
   onChange,
+  gradient,
 }: {
   label: string
   min: number
   max: number
   value: number
   onChange: (next: number) => void
+  gradient?: string[]
 }) {
   return (
     <div className="flex items-center gap-2.5">
@@ -942,6 +969,7 @@ function SliderNumberRow({
         ariaLabel={label}
         onChange={onChange}
         className="flex-1"
+        trackGradient={gradient ? `linear-gradient(to right, ${gradient.join(', ')})` : undefined}
       />
       <PixelNumberInput
         min={min}

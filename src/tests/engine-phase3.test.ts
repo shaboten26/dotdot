@@ -27,6 +27,7 @@ import {
   MAX_EXPORT_DIMENSION,
   MAX_LAYERS,
   mergeTwoLayers,
+  sampleUnblendedPixelIndex,
 } from '../engine/compositor'
 import {
   captureCanvasSnapshot,
@@ -351,4 +352,24 @@ describe('Sparse Diff HistoryManager (Undo/Redo, Limits & Serialization)', () =>
     const snap = captureCanvasSnapshot(4, 4, runtimeState.layers, 'l1')
     expect(snap.layers.length).toBe(1)
   })
+})
+
+
+it('samples original indexed paint under overlay, including clipping, groups, and layer offsets', () => {
+  const base: LayerRuntime = {
+    id: 'base', name: 'Base', visible: true, opacity: 100,
+    blendMode: 'normal', clipping: false,
+    data: Uint8Array.of(RED_IDX), dataWidth: 1, dataHeight: 1, offsetX: 1,
+  }
+  const effect: LayerRuntime = {
+    ...base, id: 'effect', offsetX: 0, dataWidth: 2,
+    data: Uint8Array.of(GREEN_IDX, GREEN_IDX), blendMode: 'overlay', clipping: true,
+  }
+  const group: LayerRuntime = { ...base, id: 'group', kind: 'group', blendMode: 'multiply' }
+  const child: LayerRuntime = { ...base, id: 'child', parentId: group.id, data: Uint8Array.of(BLUE_IDX) }
+  expect(sampleUnblendedPixelIndex([base, effect, group, child], 2, 1, 1, 0)).toBe(RED_IDX)
+  expect(sampleUnblendedPixelIndex([base, effect], 2, 1, 0, 0)).toBe(TRANSPARENT_INDEX)
+  expect(sampleUnblendedPixelIndex([base, { ...effect, blendMode: 'normal' }], 2, 1, 1, 0)).toBe(GREEN_IDX)
+  expect(sampleUnblendedPixelIndex([base, { ...effect, clipping: false }], 2, 1, 0, 0)).toBe(GREEN_IDX)
+  expect(sampleUnblendedPixelIndex([{ ...base, visible: false }, effect], 2, 1, 1, 0)).toBe(TRANSPARENT_INDEX)
 })

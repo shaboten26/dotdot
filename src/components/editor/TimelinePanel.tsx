@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type {
   AnimationTag,
@@ -27,6 +27,7 @@ import { AnimationSettingsModal } from './AnimationSettingsModal'
 import { LinkCelModal } from './LinkCelModal'
 import { useI18n } from '../../i18n/I18nContext'
 import { useApp } from '../../state/AppContext'
+import { useLongPressReorder } from '../../utils/useLongPressReorder'
 
 interface TimelinePanelProps {
   palette?: ProjectPalette
@@ -54,6 +55,7 @@ interface TimelinePanelProps {
   onAddLayer: () => void
   onOpenLayerSheet: () => void
   onSelectFrame: (frameId: string) => void
+  onReorderFrames: (orderedFrameIds: string[]) => void
   onAddEmptyFrame: () => void
   onDuplicateFrame: (mode: 'independent' | 'linked') => void
   onDeleteFrame: (frameId?: string) => void
@@ -122,6 +124,7 @@ export function TimelinePanel({
   onAddLayer,
   onOpenLayerSheet,
   onSelectFrame,
+  onReorderFrames,
   onAddEmptyFrame,
   onDuplicateFrame,
   onDeleteFrame,
@@ -155,6 +158,17 @@ export function TimelinePanel({
   const [celMenuOpen, setCelMenuOpen] = useState(false)
   const [linkModalOpen, setLinkModalOpen] = useState(false)
   const [multiSelectMode, setMultiSelectMode] = useState(false)
+
+  const frameMatrixRef = useRef<HTMLDivElement>(null)
+  const frameIds = timeline.frames.map((frame) => frame.id)
+  const { dragState, getItemProps, getHandleProps, shouldSuppressClick } = useLongPressReorder({
+    ids: frameIds,
+    enabled: frameIds.length > 1,
+    axis: 'horizontal',
+    scopeId: 'timeline-frames',
+    scrollContainerRef: frameMatrixRef,
+    onReorder: onReorderFrames,
+  })
 
   const activeFrame =
     timeline.frames.find((f) => f.id === timeline.activeFrameId) ??
@@ -614,7 +628,7 @@ export function TimelinePanel({
       )}
 
       {/* Main Row 2: Easy-to-Read Layer × Frame Cel Matrix (compact height so canvas area stays generous) */}
-      <div className="border-2 border-[var(--border-pixel)] bg-[var(--bg-elevated)] max-h-32 overflow-auto">
+      <div ref={frameMatrixRef} className="border-2 border-[var(--border-pixel)] bg-[var(--bg-elevated)] max-h-32 overflow-auto">
         <table className="w-full border-collapse text-xs">
           <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] border-b-2 border-[var(--border-pixel)]">
             <tr>
@@ -647,17 +661,41 @@ export function TimelinePanel({
                 return (
                   <th
                     key={f.id}
-                    onClick={() => onSelectFrame(f.id)}
-                    className={`min-w-[42px] px-1.5 py-1 text-center border-r border-[var(--border-subtle)] cursor-pointer select-none ${
+                    scope="col"
+                    {...getItemProps(f.id)}
+                    aria-current={isCurFrame || undefined}
+                    onClick={() => {
+                      if (!shouldSuppressClick()) onSelectFrame(f.id)
+                    }}
+                    className={`min-w-[42px] text-center border-r border-[var(--border-subtle)] select-none ${
                       isCurFrame
                         ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
                         : 'hover:bg-[var(--bg-panel)]'
+                    } ${dragState?.draggingId === f.id ? 'opacity-55' : ''} ${
+                      dragState?.overId === f.id && dragState.draggingId !== f.id
+                        ? 'outline-2 -outline-offset-2 outline-[var(--accent-teal)]' : ''
                     }`}
                     data-testid={`timeline-frame-header-${fIdx}`}
                   >
-                    <div className="text-xs font-bold leading-tight">
+                    <button
+                      type="button"
+                      {...getHandleProps()}
+                      title={t('timelineFrameDragHint')}
+                      aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+                      className="block w-full px-1.5 py-1 text-xs font-bold leading-tight cursor-grab active:cursor-grabbing"
+                      onKeyDown={(e) => {
+                        if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+                        e.preventDefault()
+                        const to = fIdx + (e.key === 'ArrowLeft' ? -1 : 1)
+                        if (to < 0 || to >= frameIds.length) return
+                        const next = [...frameIds]
+                        next.splice(fIdx, 1)
+                        next.splice(to, 0, f.id)
+                        onReorderFrames(next)
+                      }}
+                    >
                       {fIdx + 1}
-                    </div>
+                    </button>
                   </th>
                 )
               })}
@@ -749,6 +787,8 @@ export function TimelinePanel({
                           className={`relative h-8 text-center border-r border-[var(--border-subtle)] cursor-pointer select-none bg-[var(--bg-surface)]/55 ${
                             isCurFrame ? 'bg-[var(--bg-panel)]/70' : ''
                           }`}
+                          data-reorder-id={f.id}
+                          data-reorder-scope="timeline-frames"
                           data-testid={`cel-group-${layer.id}-${fIdx}`}
                         >
                           <span className="text-[10px] text-[var(--text-secondary)]">
@@ -847,6 +887,8 @@ export function TimelinePanel({
                                   ? 'bg-[var(--bg-surface)]/80'
                                   : ''
                         }`}
+                        data-reorder-id={f.id}
+                        data-reorder-scope="timeline-frames"
                         data-testid={`cel-${layer.id}-${fIdx}`}
                         data-cel-kind={kind}
                         data-shared-with-active={

@@ -9,6 +9,40 @@ afterEach(async () => {
 })
 
 describe('Streamlined Timeline, Layer Workspace Separation, GIF Visibility & Viewer Swipe E2E', () => {
+  it('reorders entire frame columns from the number handle and can undo the move', async () => {
+    window.history.pushState({}, '', '/')
+    render(<App />)
+    fireEvent.click(await screen.findByTestId('empty-create-artwork-btn'))
+    fireEvent.click(screen.getByTestId('confirm-create-artwork-btn'))
+    fireEvent.click(await screen.findByTestId('workspace-tab-layers'))
+    fireEvent.click(await screen.findByTestId('add-first-frame-btn'))
+    const headers = () => screen.getAllByTestId(/^timeline-frame-header-/)
+    await screen.findByTestId('timeline-frame-header-1')
+    const ids = () => headers().map((h) => h.getAttribute('data-reorder-id'))
+    const before = ids()
+    const originalHitTest = document.elementFromPoint
+    document.elementFromPoint = () => headers()[1]!
+    try {
+      const handle = headers()[0]!.querySelector('button')!
+      expect(handle.style.touchAction).toBe('none')
+      fireEvent.click(handle)
+      expect(headers()[0]!.getAttribute('aria-current')).toBe('true')
+      fireEvent.pointerDown(handle, { pointerId: 1, pointerType: 'touch', clientX: 10 })
+      fireEvent.pointerMove(handle, { pointerId: 1, pointerType: 'touch', clientX: 40 })
+      fireEvent.pointerUp(window, { pointerId: 1, pointerType: 'touch', clientX: 70 })
+      await waitFor(() => expect(ids()).toEqual([...before].reverse()))
+      expect(headers()[1]!.getAttribute('aria-current')).toBe('true')
+      fireEvent.click(screen.getByTestId('workspace-tab-tools'))
+      fireEvent.click(screen.getByTestId('undo-btn'))
+      fireEvent.click(screen.getByTestId('workspace-tab-timeline'))
+      expect(ids()).toEqual(before)
+      fireEvent.keyDown(headers()[0]!.querySelector('button')!, { key: 'ArrowRight', altKey: true })
+      expect(ids()).toEqual([...before].reverse())
+    } finally {
+      document.elementFromPoint = originalHitTest
+    }
+  })
+
   it('reuses original Layer UI in 1-frame mode (no GIF button, no duplicate tool-tab layer button), streamlines >=2f Timeline with Settings/Cel popovers, and supports horizontal swipe in Viewer', async () => {
     window.history.pushState({}, '', '/')
     render(<App />)

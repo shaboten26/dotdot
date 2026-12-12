@@ -196,6 +196,7 @@ describe('Full React UI Workflow Integration Tests', () => {
     fireEvent.change(screen.getByTestId('hex-direct-input'), {
       target: { value: '#46827A' },
     })
+    fireEvent.blur(screen.getByTestId('hex-direct-input'))
     fireEvent.keyDown(window, { key: 'Escape' })
 
     // 8. Navigate back to Gallery -> verify Gallery Tile Size switcher (`極小 / 小 / 標準 / 大`) & tapping artwork tile opens Project Viewing Screen (`/project/:id`)!

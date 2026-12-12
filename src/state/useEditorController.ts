@@ -31,7 +31,7 @@ import {
   loadProjectFull,
   saveProjectFull,
 } from '../db/database'
-import { hexToRgba, normalizeHex, rgbaToHex } from '../engine/color'
+import { hexToRgba, normalizeHex } from '../engine/color'
 import {
   addColorToIndexedPalette,
   convertRgbaBuffersToIndexed,
@@ -49,7 +49,6 @@ import {
   createPixelBuffer,
   extractLayerCanvasView,
   flipLayerAroundCanvas,
-  getPixelIndex,
   isInBounds,
   MAX_CANVAS_SIZE,
   MIN_CANVAS_SIZE,
@@ -96,6 +95,7 @@ import {
   compositeLayers,
   MAX_LAYERS,
   mergeTwoLayers,
+  sampleUnblendedPixelIndex,
 } from '../engine/compositor'
 import {
   countRasterLayers,
@@ -334,7 +334,6 @@ export interface UseEditorOptions {
   onQuotaTrimmed?: () => void
   onSaveError?: () => void
   onColorPicked?: (isTransparent: boolean) => void
-  onPaletteLimitReached?: () => void
 }
 
 export function useEditorController(options: UseEditorOptions) {
@@ -353,7 +352,6 @@ export function useEditorController(options: UseEditorOptions) {
     onQuotaTrimmed,
     onSaveError,
     onColorPicked,
-    onPaletteLimitReached,
   } = options
 
   const [loading, setLoading] = useState(true)
@@ -2095,103 +2093,18 @@ export function useEditorController(options: UseEditorOptions) {
     [project, seamlessWrapMode, tool, recomputeContinuousStroke]
   )
 
-  /**
-   * Section 7-5: Indexed Color Eyedropper
-   * - Never mutates pixel data.
-   * - If composited pixel is transparent (`a === 0`), selects Transparent Slot (`-1`).
-   * - If active layer is normal 100% opaque and has a fixed index at `(pt.x, pt.y)` with no upper visible layer covering it,
-   *   directly selects that fixed index's display slot!
-   * - Otherwise resolves the composited RGB to an exact palette match, or registers it if `< 255` opaque colors,
-   *   or selects the nearest registered palette color and triggers `onPaletteLimitReached` when at the 255-color cap.
-   */
+  /** Select stored palette paint without registering a composited color. */
   const pickColorAtCanvasPoint = useCallback(
     (pt: Point, opts?: { restorePreviousTool?: boolean }): boolean => {
       if (!project) return false
-      const w = project.width
-      const h = project.height
-      if (!isInBounds(pt.x, pt.y, w, h)) return false
+      const { width, height } = project
+      if (!isInBounds(pt.x, pt.y, width, height)) return false
 
-      const comp = compositeLayers(layers, w, h, { palette })
-      const off = (pt.y * w + pt.x) * 4
-      const r = comp[off]!
-      const g = comp[off + 1]!
-      const b = comp[off + 2]!
-      const a = comp[off + 3]!
-
-      if (a === 0) {
-        setSelectedColorIndex(TRANSPARENT_COLOR_INDEX)
-        playUiTick('step', soundEnabled)
-        onColorPicked?.(true)
-      } else {
-        // Check topmost visible normal 100%-opacity unclipped layer for direct fixed-index hit
-        let directFixedHit: number | null = null
-        for (let li = layers.length - 1; li >= 0; li--) {
-          const l = layers[li]!
-          if (isGroupLayer(l)) continue
-          if (!isLayerEffectivelyVisible(l.id, layers) || l.opacity <= 0) continue
-          const view = extractLayerCanvasView(l, w, h)
-          const pxIdx = getPixelIndex(view, w, h, pt.x, pt.y)
-          if (pxIdx === TRANSPARENT_INDEX) continue
-          const hasModifiedAncestor = Boolean(
-            l.parentId &&
-              (() => {
-                let pId: string | null | undefined = l.parentId
-                while (pId) {
-                  const g = layers.find((item) => item.id === pId)
-                  if (!g) break
-                  if (g.opacity !== 100 || g.blendMode !== 'normal') return true
-                  pId = g.parentId
-                }
-                return false
-              })()
-          )
-          if (
-            !hasModifiedAncestor &&
-            l.opacity === 100 &&
-            l.blendMode === 'normal' &&
-            !l.clipping
-          ) {
-            directFixedHit = pxIdx
-          }
-          break
-        }
-
-        if (directFixedHit !== null) {
-          const dispSlot = pixelIndexToDisplaySlot(palette, directFixedHit)
-          if (dispSlot >= 0) {
-            setSelectedColorIndex(dispSlot)
-          }
-        } else {
-          const hex = rgbaToHex({ r, g, b }).toUpperCase()
-          const exactFixed = findExactFixedIndex(palette, hex)
-          if (exactFixed >= 0) {
-            const dispSlot = pixelIndexToDisplaySlot(palette, exactFixed)
-            setSelectedColorIndex(Math.max(0, dispSlot))
-          } else if (palette.colors.length < MAX_OPAQUE_PALETTE_COLORS) {
-            const added = addColorToIndexedPalette(palette, hex)
-            if (added && added.displaySlot >= 0) {
-              setPalette(added.palette)
-              setSelectedColorIndex(added.displaySlot)
-              persistCommittedState(
-                project,
-                layers,
-                added.palette,
-                added.displaySlot,
-                activeLayerId
-              )
-            }
-          } else {
-            // Palette has reached 255 opaque colors: never overwrite a fixed slot (which would corrupt pixels!);
-            // select the closest registered color and notify the user!
-            const nearFixed = findNearestFixedIndex(palette, r, g, b)
-            const dispSlot = pixelIndexToDisplaySlot(palette, nearFixed)
-            setSelectedColorIndex(Math.max(0, dispSlot))
-            onPaletteLimitReached?.()
-          }
-        }
-        playUiTick('step', soundEnabled)
-        onColorPicked?.(false)
-      }
+      const index = sampleUnblendedPixelIndex(layers, width, height, pt.x, pt.y)
+      const slot = pixelIndexToDisplaySlot(palette, index)
+      setSelectedColorIndex(slot)
+      playUiTick('step', soundEnabled)
+      onColorPicked?.(slot === TRANSPARENT_COLOR_INDEX)
 
       if (opts?.restorePreviousTool) {
         if (toolRef.current === 'eyedropper') {
@@ -2201,16 +2114,7 @@ export function useEditorController(options: UseEditorOptions) {
       }
       return true
     },
-    [
-      project,
-      layers,
-      palette,
-      soundEnabled,
-      onColorPicked,
-      persistCommittedState,
-      activeLayerId,
-      onPaletteLimitReached,
-    ]
+    [project, layers, palette, soundEnabled, onColorPicked]
   )
 
   const pickColorAtCurrentCursor = useCallback((): boolean => {

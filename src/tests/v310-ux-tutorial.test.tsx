@@ -10,8 +10,8 @@ describe('v3.1.0 UX, Palette 1-Step Undo Coalescing, Toolbar Layout & Interactiv
     window.history.pushState({}, '', '/')
   })
 
-  it('1. Grayscale badge wording is updated to "白黒表示" and APP_VERSION is unified at 3.2.5', () => {
-    expect(APP_VERSION).toBe('3.2.5')
+  it('1. Grayscale badge wording is updated to "白黒表示" and APP_VERSION is unified at 3.2.6', () => {
+    expect(APP_VERSION).toBe('3.2.6')
     expect(translate('ja', 'grayscalePreviewActiveBadge')).toBe('白黒表示')
     expect(translate('ko', 'grayscalePreviewActiveBadge')).toBe('흑백 표시')
   })
@@ -72,6 +72,46 @@ describe('v3.1.0 UX, Palette 1-Step Undo Coalescing, Toolbar Layout & Interactiv
     })
   })
 
+  it('keeps HEX drafts unchanged until commit and preserves the wheel hue through white and black', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByTestId('new-artwork-btn'))
+    fireEvent.click(screen.getByTestId('confirm-create-artwork-btn'))
+    fireEvent.click(await screen.findByTestId('open-palette-btn'))
+    fireEvent.click(await screen.findByTestId('color-tab-hex'))
+    const input = screen.getByTestId<HTMLInputElement>('hex-direct-input')
+    fireEvent.click(screen.getByTestId('sheet-color-0'))
+    const swatch = screen.getByTestId('sheet-color-0')
+    const original = swatch.style.backgroundColor
+    input.focus()
+    for (const value of ['', '#0', '#00F', '#00FF', '#00FF00']) {
+      fireEvent.change(input, { target: { value } })
+      expect(input.value).toBe(value)
+      expect(swatch.style.backgroundColor).toBe(original)
+    }
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(swatch.style.backgroundColor).toBe('rgb(0, 255, 0)')
+    fireEvent.change(input, { target: { value: '#bad!' } })
+    fireEvent.blur(input)
+    expect(input.value).toBe('#00FF00')
+    fireEvent.click(screen.getByTestId('color-tab-wheel'))
+    const canvas = screen.getByTestId('palette-pixel-color-wheel').querySelector('canvas')!
+    // jsdom has no layout; the wheel uses 256px fallback dimensions.
+    fireEvent.pointerDown(canvas, { pointerId: 1, pointerType: 'mouse', clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 64, clientY: 64 })
+    expect(swatch.style.backgroundColor).toBe('rgb(255, 255, 255)')
+    fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 192, clientY: 192 })
+    expect(swatch.style.backgroundColor).toBe('rgb(0, 0, 0)')
+    fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 192, clientY: 64 })
+    fireEvent.pointerUp(canvas, { pointerId: 1 })
+    expect(swatch.style.backgroundColor).toBe('rgb(0, 255, 0)')
+    fireEvent.click(screen.getByTestId('color-tab-hsv'))
+    const sliders = screen.getAllByRole('slider')
+    expect(sliders[0]?.getAttribute('aria-valuenow')).toBe('120')
+    for (const slider of sliders) {
+      expect(slider.querySelector<HTMLElement>('[data-slider-gradient]')?.style.backgroundImage).toContain('linear-gradient')
+    }
+  })
+
   it('3. Palette Sheet coalesces multiple color wheel / HEX / add-color edits into a single Undo entry upon close, and pushes 0 entries if unchanged', async () => {
     render(<App />)
 
@@ -108,10 +148,13 @@ describe('v3.1.0 UX, Palette 1-Step Undo Coalescing, Toolbar Layout & Interactiv
     fireEvent.change(hexInput, { target: { value: '#334455' } })
     fireEvent.change(hexInput, { target: { value: '#445566' } })
     fireEvent.change(hexInput, { target: { value: '#556677' } })
+    fireEvent.blur(hexInput)
     fireEvent.click(screen.getByTestId('palette-add-color'))
     fireEvent.change(screen.getByTestId('hex-direct-input'), {
       target: { value: '#ABCDEF' },
     })
+
+    fireEvent.blur(screen.getByTestId('hex-direct-input'))
 
     // Close PaletteSheet -> ALL edits coalesce into ONE single Undo history entry!
     fireEvent.keyDown(window, { key: 'Escape' })

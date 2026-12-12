@@ -208,9 +208,6 @@ export function EditorPage() {
         'info'
       )
     },
-    onPaletteLimitReached: () => {
-      showToast(t('paletteLimitEyedropperMsg'), 'info')
-    },
   })
 
   const activeWorkspaceTab: 'tools' | 'frames' = workspaceTab
@@ -1683,6 +1680,7 @@ export function EditorPage() {
                 }}
                 onOpenLayerSheet={() => setLayersOpen(true)}
                 onSelectFrame={editor.selectFrame}
+                onReorderFrames={editor.reorderFrames}
                 onAddEmptyFrame={() => {
                   editor.addEmptyFrame()
                 }}
