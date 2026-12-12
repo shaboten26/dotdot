@@ -359,7 +359,7 @@ it('samples original indexed paint under overlay, including clipping, groups, an
   const base: LayerRuntime = {
     id: 'base', name: 'Base', visible: true, opacity: 100,
     blendMode: 'normal', clipping: false,
-    data: Uint8Array.of(RED_IDX), dataWidth: 1, dataHeight: 1, offsetX: 1,
+    data: Uint8Array.of(RED_IDX), dataWidth: 1, dataHeight: 1, offsetX: 1, offsetY: 0,
   }
   const effect: LayerRuntime = {
     ...base, id: 'effect', offsetX: 0, dataWidth: 2,
