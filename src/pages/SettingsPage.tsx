@@ -1,3 +1,4 @@
+import { detectInitialInputModality } from '../utils/inputDetect'
 import { PixelNumberInput } from '../components/common/PixelNumberInput'
 import React, { ViewTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
@@ -873,12 +874,12 @@ export function SettingsPage() {
             </div>
 
             <div className="flex flex-col gap-1 pt-1">
-              <PixelCheckbox
+              {detectInitialInputModality() !== 'mouse' && <PixelCheckbox
                 checked={settings.eyedropperDoubleTap}
                 onChange={(v) => void updateSettings({ eyedropperDoubleTap: v })}
                 label={`${t('toolEyedropper')}: ${t('eyedropperDoubleTapLabel')}`}
                 testId="settings-eyedropper-doubletap"
-              />
+              />}
               <PixelCheckbox
                 checked={settings.confirmDestructive}
                 onChange={(v) => void updateSettings({ confirmDestructive: v })}

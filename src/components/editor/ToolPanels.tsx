@@ -944,6 +944,9 @@ interface ToolDetailPopoverProps {
   tool: ToolId
   settings: ToolSettings
   paletteColors: string[]
+  useRightClickEyedropper?: boolean
+  eyedropperRightClick?: boolean
+  onToggleEyedropperRightClick?: (next: boolean) => void
   eyedropperDoubleTap: boolean
   onToggleEyedropperDoubleTap: (next: boolean) => void
   hasSelection: boolean
@@ -971,6 +974,9 @@ export function ToolDetailPopover({
   tool,
   settings,
   paletteColors,
+  useRightClickEyedropper = false,
+  eyedropperRightClick = true,
+  onToggleEyedropperRightClick,
   eyedropperDoubleTap,
   onToggleEyedropperDoubleTap,
   hasSelection,
@@ -1199,8 +1205,15 @@ export function ToolDetailPopover({
             </div>
           )}
 
-          {/* EYEDROPPER (Section 9: Double-tap activation toggle) */}
-          {tool === 'eyedropper' && (
+          {/* Show only the gesture for the current input device. */}
+          {tool === 'eyedropper' && (useRightClickEyedropper ? (
+            <PixelCheckbox
+              checked={eyedropperRightClick}
+              onChange={(next) => onToggleEyedropperRightClick?.(next)}
+              label={t('eyedropperRightClickLabel')}
+              testId="toggle-eyedropper-rightclick"
+            />
+          ) : (
             <div className="space-y-1.5">
               <PixelCheckbox
                 checked={eyedropperDoubleTap}
@@ -1212,7 +1225,7 @@ export function ToolDetailPopover({
                 {t('eyedropperDoubleTapDesc')}
               </p>
             </div>
-          )}
+          ))}
 
           {/* FILL */}
           {tool === 'fill' && (

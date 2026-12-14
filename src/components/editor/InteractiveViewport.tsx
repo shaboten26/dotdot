@@ -88,6 +88,7 @@ interface InteractiveViewportProps {
   activeHexColor: string
   isTransparentColor: boolean
   eyedropperDoubleTap: boolean
+  eyedropperRightClick?: boolean
   cursorSpeed?: number
   cursorSize?: CursorDisplaySize
   previewFlipX?: boolean
@@ -103,6 +104,7 @@ interface InteractiveViewportProps {
   onAbortStroke: () => void
   /** Invoked on double-tap eyedropper gesture; ALWAYS samples from current in-app cursor (NEVER from tap coordinates) */
   onDoubleTapEyedropper: () => void
+  onRightClickEyedropper?: (point: Point) => void
   onMoveFloatingShape: (dx: number, dy: number) => void
   onUpdateMoveOffset: (dx: number, dy: number) => void
   onResizeSelectionByCorner?: (params: {
@@ -353,6 +355,7 @@ export function InteractiveViewport({
   activeHexColor,
   isTransparentColor,
   eyedropperDoubleTap,
+  eyedropperRightClick = true,
   cursorSpeed = 1,
   cursorSize = 'standard',
   previewFlipX = false,
@@ -367,6 +370,7 @@ export function InteractiveViewport({
   onEndDraw,
   onAbortStroke,
   onDoubleTapEyedropper,
+  onRightClickEyedropper,
   onMoveFloatingShape,
   onUpdateMoveOffset,
   onResizeSelectionByCorner,
@@ -461,7 +465,6 @@ export function InteractiveViewport({
     mode:
       | 'touch-cursor'
       | 'mouse-draw'
-      | 'mouse-deferred-tap'
       | 'pan'
       | 'floating-drag'
       | 'move-session-drag'
@@ -470,7 +473,7 @@ export function InteractiveViewport({
     startVy: number
     lastVx: number
     lastVy: number
-    startCanvasPt: Point
+    pickOnRelease?: boolean
     moved: boolean
     hadMultiTouch: boolean
     accumFloatX: number
@@ -482,39 +485,8 @@ export function InteractiveViewport({
     baseRatioH?: number
   } | null>(null)
 
-  /**
-   * Section 3: Touch double-tap gesture state (strictly decoupled from cursor sample coordinates!)
-   * & Mouse double-tap state so the 1st mouse click does not leave an unintended dot.
-   */
-  const lastTouchTapRef = useRef<{
-    vx: number
-    vy: number
-    time: number
-  } | null>(null)
-  const lastTapRef = useRef<{
-    canvasX: number
-    canvasY: number
-    time: number
-  } | null>(null)
-  const pendingSingleTapTimerRef = useRef<number | null>(null)
-  const pendingSingleTapPointRef = useRef<{
-    pt: Point
-    allowOutOfBounds: boolean
-  } | null>(null)
-
-  const cancelPendingSingleTap = useCallback(() => {
-    if (pendingSingleTapTimerRef.current !== null) {
-      window.clearTimeout(pendingSingleTapTimerRef.current)
-      pendingSingleTapTimerRef.current = null
-    }
-    pendingSingleTapPointRef.current = null
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      cancelPendingSingleTap()
-    }
-  }, [cancelPendingSingleTap])
+  // Touch double-taps sample the virtual cursor, not the tap coordinates.
+  const lastTouchTapRef = useRef<{ vx: number; vy: number; time: number } | null>(null)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1449,6 +1421,7 @@ export function InteractiveViewport({
 
       const detected = modalityFromPointerType(e.pointerType)
       setModality(detected)
+      if (detected !== 'touch') lastTouchTapRef.current = null
 
       const { vx, vy } = getLocalCoords(e.clientX, e.clientY)
       activePointersRef.current.set(e.pointerId, {
@@ -1458,8 +1431,6 @@ export function InteractiveViewport({
       })
 
       if (activePointersRef.current.size === 2) {
-        cancelPendingSingleTap()
-        lastTapRef.current = null
         lastTouchTapRef.current = null
         if (singleGestureRef.current) {
           singleGestureRef.current.hadMultiTouch = true
@@ -1479,16 +1450,16 @@ export function InteractiveViewport({
       if (activePointersRef.current.size > 2) return
 
       if (e.button === 1 || e.button === 2 || spacePressed) {
-        cancelPendingSingleTap()
-        lastTapRef.current = null
         singleGestureRef.current = {
           pointerId: e.pointerId,
           mode: 'pan',
+          pickOnRelease: detected === 'mouse' && e.button === 2 &&
+            eyedropperRightClick && !spacePressed && !moveSession &&
+            !floatingShape && !isPlaying && stepPhase.kind === 'idle',
           startVx: vx,
           startVy: vy,
           lastVx: vx,
           lastVy: vy,
-          startCanvasPt: { x: 0, y: 0 },
           moved: false,
           hadMultiTouch: false,
           accumFloatX: 0,
@@ -1498,7 +1469,6 @@ export function InteractiveViewport({
       }
 
       if (moveSession) {
-        cancelPendingSingleTap()
         if (
           moveSession.mode === 'selection' &&
           moveSession.hasDrawnPixels &&
@@ -1571,7 +1541,6 @@ export function InteractiveViewport({
                 startVy: vy,
                 lastVx: vx,
                 lastVy: vy,
-                startCanvasPt: { x: 0, y: 0 },
                 moved: false,
                 hadMultiTouch: false,
                 accumFloatX: 0,
@@ -1593,7 +1562,6 @@ export function InteractiveViewport({
           startVy: vy,
           lastVx: vx,
           lastVy: vy,
-          startCanvasPt: { x: 0, y: 0 },
           moved: false,
           hadMultiTouch: false,
           accumFloatX: 0,
@@ -1603,7 +1571,6 @@ export function InteractiveViewport({
       }
 
       if (floatingShape) {
-        cancelPendingSingleTap()
         singleGestureRef.current = {
           pointerId: e.pointerId,
           mode: 'floating-drag',
@@ -1611,7 +1578,6 @@ export function InteractiveViewport({
           startVy: vy,
           lastVx: vx,
           lastVy: vy,
-          startCanvasPt: { x: 0, y: 0 },
           moved: false,
           hadMultiTouch: false,
           accumFloatX: 0,
@@ -1630,7 +1596,6 @@ export function InteractiveViewport({
           startVy: vy,
           lastVx: vx,
           lastVy: vy,
-          startCanvasPt: rawCanvasPt,
           moved: false,
           hadMultiTouch: false,
           accumFloatX: subPixelCursorRef.current.x,
@@ -1643,64 +1608,6 @@ export function InteractiveViewport({
         subPixelCursorRef.current = { x: targetPt.x, y: targetPt.y }
         onMoveCursor(targetPt, allowsOutOfBoundsPoint)
 
-        const isInsideCanvas =
-          rawCanvasPt.x >= 0 &&
-          rawCanvasPt.x < width &&
-          rawCanvasPt.y >= 0 &&
-          rawCanvasPt.y < height
-
-        // Section 9: Check if this is the 2nd tap on the SAME canvas pixel within 300ms!
-        const now = performance.now()
-        const prevTap = lastTapRef.current
-        if (
-          eyedropperDoubleTap &&
-          tool !== 'eyedropper' &&
-          stepPhase.kind === 'idle' &&
-          isInsideCanvas &&
-          prevTap &&
-          prevTap.canvasX === rawCanvasPt.x &&
-          prevTap.canvasY === rawCanvasPt.y &&
-          now - prevTap.time <= DOUBLE_TAP_EYEDROPPER_WINDOW_MS
-        ) {
-          cancelPendingSingleTap()
-          lastTapRef.current = null
-          onAbortStroke()
-          onDoubleTapEyedropper()
-          return
-        }
-
-        // If double-tap eyedropper is active and user clicks inside canvas while idle,
-        // defer committing a single-pixel click slightly so a 2nd tap won't leave an unwanted dot,
-        // while immediately converting to responsive continuous drag (`mouse-draw`) the moment pointer moves!
-        if (
-          eyedropperDoubleTap &&
-          tool !== 'eyedropper' &&
-          stepPhase.kind === 'idle' &&
-          isInsideCanvas
-        ) {
-          // Flush any earlier pending tap on a different pixel immediately
-          if (pendingSingleTapPointRef.current) {
-            const earlier = pendingSingleTapPointRef.current
-            cancelPendingSingleTap()
-            onBeginDrawAt(earlier.pt, earlier.allowOutOfBounds)
-            onEndDraw()
-          }
-          singleGestureRef.current = {
-            pointerId: e.pointerId,
-            mode: 'mouse-deferred-tap',
-            startVx: vx,
-            startVy: vy,
-            lastVx: vx,
-            lastVy: vy,
-            startCanvasPt: rawCanvasPt,
-            moved: false,
-            hadMultiTouch: false,
-            accumFloatX: targetPt.x,
-            accumFloatY: targetPt.y,
-          }
-          return
-        }
-
         onBeginDrawAt(targetPt, allowsOutOfBoundsPoint)
         singleGestureRef.current = {
           pointerId: e.pointerId,
@@ -1709,7 +1616,6 @@ export function InteractiveViewport({
           startVy: vy,
           lastVx: vx,
           lastVy: vy,
-          startCanvasPt: rawCanvasPt,
           moved: false,
           hadMultiTouch: false,
           accumFloatX: targetPt.x,
@@ -1719,7 +1625,6 @@ export function InteractiveViewport({
     },
     [
       getLocalCoords,
-      cancelPendingSingleTap,
       onAbortStroke,
       spacePressed,
       moveSession,
@@ -1733,12 +1638,10 @@ export function InteractiveViewport({
       width,
       height,
       onMoveCursor,
-      eyedropperDoubleTap,
-      tool,
+      eyedropperRightClick,
+      isPlaying,
       stepPhase.kind,
-      onDoubleTapEyedropper,
       onBeginDrawAt,
-      onEndDraw,
     ]
   )
 
@@ -1807,6 +1710,7 @@ export function InteractiveViewport({
         }
 
         if (g.mode === 'pan') {
+          if (g.pickOnRelease && !g.moved) return
           setTransform((curr) =>
             clampViewportTransform(
               {
@@ -1935,29 +1839,6 @@ export function InteractiveViewport({
           return
         }
 
-        // Convert deferred tap into immediate continuous stroke once pointer moves across pixels or > 4px!
-        if (g.mode === 'mouse-deferred-tap') {
-          const rawPt = mapScreenToLogicalPixel(vx, vy)
-          if (
-            g.moved ||
-            rawPt.x !== g.startCanvasPt.x ||
-            rawPt.y !== g.startCanvasPt.y
-          ) {
-            lastTapRef.current = null
-            g.mode = 'mouse-draw'
-            const startTarget = allowsOutOfBoundsPoint
-              ? g.startCanvasPt
-              : clampCanvasPoint(g.startCanvasPt, width, height)
-            onBeginDrawAt(startTarget, allowsOutOfBoundsPoint)
-            const nextPt = allowsOutOfBoundsPoint
-              ? rawPt
-              : clampCanvasPoint(rawPt, width, height)
-            subPixelCursorRef.current = { x: nextPt.x, y: nextPt.y }
-            onMoveCursor(nextPt, allowsOutOfBoundsPoint)
-          }
-          return
-        }
-
         if (g.mode === 'mouse-draw') {
           const rawPt = mapScreenToLogicalPixel(vx, vy)
           const targetPt = allowsOutOfBoundsPoint
@@ -2000,7 +1881,6 @@ export function InteractiveViewport({
       onMoveFloatingShape,
       allowsOutOfBoundsPoint,
       onMoveCursor,
-      onBeginDrawAt,
       floatingShape,
       moveSession,
       stepPhase.kind,
@@ -2022,6 +1902,16 @@ export function InteractiveViewport({
           lastTouchTapRef.current = null
           if (g.mode === 'mouse-draw') {
             onAbortStroke()
+          }
+          return
+        }
+
+        if (g.mode === 'pan' && g.pickOnRelease && eyedropperRightClick && !isPlaying && !g.moved && !g.hadMultiTouch) {
+          const { vx, vy } = getLocalCoords(e.clientX, e.clientY)
+          const pt = mapScreenToLogicalPixel(vx, vy)
+          if (Math.hypot(vx - g.startVx, vy - g.startVy) < 4 &&
+              pt.x >= 0 && pt.x < width && pt.y >= 0 && pt.y < height) {
+            onRightClickEyedropper?.(pt)
           }
           return
         }
@@ -2063,32 +1953,6 @@ export function InteractiveViewport({
           // Stationary touch tap intentionally leaves cursor position untouched!
           return
         }
-
-        // Mouse stationary single tap while double-tap eyedropper is enabled:
-        // Record tap timestamp & commit single-pixel action after DOUBLE_TAP_EYEDROPPER_WINDOW_MS if no 2nd tap arrives!
-        if (g.mode === 'mouse-deferred-tap') {
-          const cx = g.startCanvasPt.x
-          const cy = g.startCanvasPt.y
-          const now = performance.now()
-          lastTapRef.current = { canvasX: cx, canvasY: cy, time: now }
-          const commitPt = allowsOutOfBoundsPoint
-            ? { x: cx, y: cy }
-            : clampCanvasPoint({ x: cx, y: cy }, width, height)
-          pendingSingleTapPointRef.current = {
-            pt: commitPt,
-            allowOutOfBounds: allowsOutOfBoundsPoint,
-          }
-          pendingSingleTapTimerRef.current = window.setTimeout(() => {
-            pendingSingleTapTimerRef.current = null
-            const pending = pendingSingleTapPointRef.current
-            pendingSingleTapPointRef.current = null
-            lastTapRef.current = null
-            if (pending) {
-              onBeginDrawAt(pending.pt, pending.allowOutOfBounds)
-              onEndDraw()
-            }
-          }, DOUBLE_TAP_EYEDROPPER_WINDOW_MS)
-        }
       }
     },
     [
@@ -2097,12 +1961,14 @@ export function InteractiveViewport({
       width,
       height,
       eyedropperDoubleTap,
+      eyedropperRightClick,
+      isPlaying,
       tool,
       stepPhase.kind,
       onDoubleTapEyedropper,
-      allowsOutOfBoundsPoint,
-      onMoveCursor,
-      onBeginDrawAt,
+      getLocalCoords,
+      mapScreenToLogicalPixel,
+      onRightClickEyedropper,
     ]
   )
 

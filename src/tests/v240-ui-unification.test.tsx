@@ -364,14 +364,28 @@ describe('v2.4.x UI Unification, Viewer Solid Background, Tab-Bar Frame Controls
     const pasteBtn = (await screen.findByTestId('select-paste-btn')) as HTMLButtonElement
     expect(pasteBtn.disabled).toBe(false)
     fireEvent.click(pasteBtn)
+    await screen.findByTestId('commit-move-btn')
+    const pending = (await loadProjectFull(projB.project.id, db))!
+    expect(pending.layers[0]!.data.every((pixel) => pixel === 255)).toBe(true)
+    expect(pending.project.palette.colors).not.toContain('#DC2626')
+    fireEvent.click(screen.getByTestId('selection-transform-flip-h'))
+    fireEvent.click(screen.getByTestId('cancel-move-btn'))
+    expect(screen.queryByTestId('commit-move-btn')).toBeNull()
+    const cancelled = (await loadProjectFull(projB.project.id, db))!
+    expect(cancelled.layers[0]!.data).toEqual(pending.layers[0]!.data)
+    expect(cancelled.project.palette.colors).toEqual(pending.project.palette.colors)
 
+    fireEvent.click(screen.getByTestId('tool-select'))
+    fireEvent.click(await screen.findByTestId('select-paste-btn'))
+    fireEvent.click(screen.getByTestId('move-step-right'))
+    fireEvent.click(screen.getByTestId('commit-move-btn'))
     await waitFor(async () => {
       const loadedB = (await loadProjectFull(projB.project.id, db))!
       const pastedPx = getPixel(
         loadedB.layers[0]!.data,
         16,
         16,
-        8,
+        9,
         8,
         loadedB.project.palette
       )

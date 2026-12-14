@@ -65,7 +65,7 @@ import {
   type MigrationProgressInfo,
 } from './indexedMigration'
 
-export const APP_VERSION = '3.2.6'
+export const APP_VERSION = '3.2.7'
 
 export class DotDotDatabase extends Dexie {
   projects!: Table<ProjectRecord, string>
@@ -540,6 +540,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   confirmDestructive: true,
   soundEnabled: false,
   eyedropperDoubleTap: true,
+  eyedropperRightClick: true,
   cursorSpeed: DEFAULT_CURSOR_SPEED,
   cursorSize: 'standard',
   activeCursorId: 'standard',
@@ -832,6 +833,7 @@ export function normalizeAppSettings(raw?: Partial<AppSettings> | null): AppSett
       typeof raw?.grayscalePreview === 'boolean' ? raw.grayscalePreview : false,
     eyedropperDoubleTap:
       typeof raw?.eyedropperDoubleTap === 'boolean' ? raw.eyedropperDoubleTap : true,
+    eyedropperRightClick: raw?.eyedropperRightClick !== false,
     cursorSpeed,
     cursorSize,
     activeCursorId,

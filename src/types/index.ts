@@ -468,6 +468,7 @@ export interface AppSettings {
   confirmDestructive: boolean
   soundEnabled: boolean
   eyedropperDoubleTap: boolean
+  eyedropperRightClick: boolean
   cursorSpeed: number
   cursorSize: CursorDisplaySize
   /** `'standard'` for built-in tool-aware pixel cursor, or a saved `CustomCursorData.id` */
@@ -553,6 +554,9 @@ export interface ActiveMoveSession {
   /** dotpict-style "タッチで変形 (4-corner handle drag)" & aspect-ratio lock */
   handleResizeEnabled?: boolean
   aspectLock?: boolean
+  /** Paste/flip remain previews until explicitly confirmed. */
+  confirmExplicitly?: boolean
+  paste?: { clipboard: ClipboardBuffer; frameId: string }
   initialMask: Uint8Array | null
   initialWorldSelection?: WorldSelectionMask | null
   clearedLayer: LayerRuntime | null

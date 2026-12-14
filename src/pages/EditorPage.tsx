@@ -1003,6 +1003,7 @@ export function EditorPage() {
               activeHexColor={editor.activeHexColor}
               isTransparentColor={editor.isTransparentColorSelected}
               eyedropperDoubleTap={settings.eyedropperDoubleTap}
+              eyedropperRightClick={settings.eyedropperRightClick}
               cursorSpeed={settings.cursorSpeed}
               cursorSize={settings.cursorSize}
               previewFlipX={previewFlipX}
@@ -1027,6 +1028,7 @@ export function EditorPage() {
               onDoubleTapEyedropper={() => {
                 editor.pickColorAtCurrentCursor()
               }}
+              onRightClickEyedropper={(pt) => editor.pickColorAtCanvasPoint(pt, { restorePreviousTool: true })}
               onMoveFloatingShape={editor.moveFloatingShape}
               onUpdateMoveOffset={editor.updateActiveMoveOffset}
               onResizeSelectionByCorner={editor.resizeActiveSelectionByCorner}
@@ -1323,7 +1325,7 @@ export function EditorPage() {
                 onToggleHandleResize={editor.toggleActiveSelectionHandleResize}
                 onToggleAspectLock={editor.toggleActiveSelectionAspectLock}
                 onInvertSelectionToTransform={
-                  editor.invertSelectionAndStartTransform
+                  editor.moveSession.confirmExplicitly ? undefined : editor.invertSelectionAndStartTransform
                 }
                 onCommit={editor.commitActiveMove}
                 onCancel={editor.cancelActiveMove}
@@ -1373,6 +1375,9 @@ export function EditorPage() {
               tool={editor.tool}
               settings={editor.toolSettings}
               paletteColors={editor.palette.colors}
+              useRightClickEyedropper={inputModality === 'mouse'}
+              eyedropperRightClick={settings.eyedropperRightClick}
+              onToggleEyedropperRightClick={(next) => void updateSettings({ eyedropperRightClick: next })}
               eyedropperDoubleTap={settings.eyedropperDoubleTap}
               onToggleEyedropperDoubleTap={(next) =>
                 void updateSettings({ eyedropperDoubleTap: next })
@@ -1396,9 +1401,12 @@ export function EditorPage() {
                 if (editor.copySelectedPixels()) showToast(t('toastCopied'))
               }}
               onPaste={() => {
-                if (editor.pasteClipboardPixels()) showToast(t('toastPasted'))
+                if (editor.pasteClipboardPixels()) setOptionsOpen(false)
               }}
-              onFlipSelection={editor.flipSelectedPixels}
+              onFlipSelection={(direction) => {
+                editor.flipSelectedPixels(direction)
+                setOptionsOpen(false)
+              }}
               onScaleSelection={(factor) => {
                 if (editor.scaleSelectedPixels(factor)) {
                   showToast(t('toastScaledSelection'))
@@ -1905,6 +1913,7 @@ export function EditorPage() {
         />
 
         <GlobalEditorSettingsModal
+          showTouchEyedropper={inputModality !== 'mouse'}
           open={globalSettingsOpen}
           onClose={() => setGlobalSettingsOpen(false)}
           previewFlipX={previewFlipX}

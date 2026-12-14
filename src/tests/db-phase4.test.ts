@@ -38,6 +38,7 @@ describe('IndexedDB (Dexie), Palettes, Startup Invariants & Environment Pack ZIP
     expect(init.settings.language).toBe('ja')
     expect(init.settings.historyLimit).toBe('unlimited')
     expect(init.settings.eyedropperDoubleTap).toBe(true)
+    expect(init.settings.eyedropperRightClick).toBe(true)
     expect(await testDb.projects.count()).toBe(0)
     expect(init.settings.activeProjectId).toBeNull()
 
@@ -66,6 +67,7 @@ describe('IndexedDB (Dexie), Palettes, Startup Invariants & Environment Pack ZIP
       confirmDestructive: true,
       soundEnabled: false,
       eyedropperDoubleTap: false,
+      eyedropperRightClick: false,
       cursorSpeed: 1.8,
       cursorSize: 'large',
       activeCursorId: 'cursor-test-arrow',
@@ -175,6 +177,7 @@ describe('IndexedDB (Dexie), Palettes, Startup Invariants & Environment Pack ZIP
     const restoredSettings = await destDb.settings.get('app-settings')
     expect(restoredSettings?.uiSize.drawButtonVh).toBe(18)
     expect(restoredSettings?.eyedropperDoubleTap).toBe(false)
+    expect(restoredSettings?.eyedropperRightClick).toBe(false)
     expect(restoredSettings?.cursorSpeed).toBe(1.8)
     expect(restoredSettings?.cursorSize).toBe('large')
     expect(restoredSettings?.activeCursorId).toBe('cursor-test-arrow')

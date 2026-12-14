@@ -77,7 +77,6 @@ import {
   cutWorldSelectionFromLayer,
   extractSelectedDrawnContentFromLayer,
   extractWorldSelectionFromLayer,
-  flipWorldSelectionOnLayer,
   hasAnySelectedPixel,
   hasAnySelectedWorldPixel,
   hasSelectedDrawnPixelsOnLayer,
@@ -459,6 +458,11 @@ export function useEditorController(options: UseEditorOptions) {
   const [stepPhase, setStepPhase] = useState<MultiStepPhase>({ kind: 'idle' })
   const [floatingShape, setFloatingShape] = useState<FloatingShapeState | null>(null)
   const [moveSession, setMoveSession] = useState<ActiveMoveSession | null>(null)
+  useEffect(() => {
+    if (moveSession?.confirmExplicitly && moveSession.layerId !== activeLayerId) {
+      setMoveSession(null)
+    }
+  }, [activeLayerId, moveSession])
   const [popoverPreviewScalePct, setPopoverPreviewScalePct] = useState<number>(100)
   const [symmetryMode, setSymmetryMode] = useState<SymmetryMode>(defaultSymmetryMode)
   const [tilePreviewGrid, setTilePreviewGrid] =
@@ -1137,7 +1141,7 @@ export function useEditorController(options: UseEditorOptions) {
   }, [])
 
   const startSelectionMove = useCallback(
-    (opts?: { enableHandleResize?: boolean }): boolean => {
+    (opts?: { enableHandleResize?: boolean; flip?: 'horizontal' | 'vertical' }): boolean => {
       if (
         !project ||
         !activeLayer ||
@@ -1156,6 +1160,7 @@ export function useEditorController(options: UseEditorOptions) {
         effectiveWorldSelection
       )
 
+      setIsPlaying(false)
       setPopoverPreviewScalePct(100)
       setStepPhase({ kind: 'idle' })
       setFloatingShape(null)
@@ -1190,8 +1195,9 @@ export function useEditorController(options: UseEditorOptions) {
         targetHeight: null,
         anchorOriginX: null,
         anchorOriginY: null,
-        flipH: false,
-        flipV: false,
+        flipH: opts?.flip === 'horizontal',
+        flipV: opts?.flip === 'vertical',
+        confirmExplicitly: Boolean(opts?.flip),
         quarterTurns: 0,
         handleResizeEnabled: Boolean(opts?.enableHandleResize),
         aspectLock: true,
@@ -1489,10 +1495,18 @@ export function useEditorController(options: UseEditorOptions) {
     setMoveSession(null)
   }, [])
 
+  // Resolve clipboard indices against the current palette without mutating either.
+  const pendingPaste = moveSession?.paste
+  const pasteColors = useMemo(() => pendingPaste ? remapClipboardToTargetPalette(
+    pendingPaste.clipboard.data,
+    pendingPaste.clipboard.sourceColorMap,
+    palette
+  ) : null, [pendingPaste, palette])
+
   const commitActiveMove = useCallback(() => {
     if (!moveSession || !project) return
     const isContentTransformed = hasActiveMoveContentTransform(moveSession)
-    if (moveSession.dx === 0 && moveSession.dy === 0 && !isContentTransformed) {
+    if (!moveSession.paste && moveSession.dx === 0 && moveSession.dy === 0 && !isContentTransformed) {
       setMoveSession(null)
       return
     }
@@ -1569,7 +1583,8 @@ export function useEditorController(options: UseEditorOptions) {
     }
 
     const target = layers.find((l) => l.id === moveSession.layerId)
-    if (!target) {
+    if (!target || isLayerEffectivelyLocked(target.id, layers) ||
+      (moveSession.paste && (moveSession.paste.frameId !== timelineRef.current.activeFrameId || target.id !== activeLayerId))) {
       setMoveSession(null)
       return
     }
@@ -1584,11 +1599,12 @@ export function useEditorController(options: UseEditorOptions) {
       const h = project.height
       let afterLayer: LayerRuntime
       let afterWorld: WorldSelectionMask
-      let historyLabel = 'Move Selection'
+      let historyLabel = moveSession.paste ? 'Paste' : 'Move Selection'
+      const base = moveSession.paste ? target : moveSession.clearedLayer
 
       if (isContentTransformed && moveSession.contentBuffer) {
         const placement = computeTransformedSelectionContent({
-          contentBuffer: moveSession.contentBuffer,
+          contentBuffer: pasteColors?.remappedData ?? moveSession.contentBuffer,
           contentOriginX: moveSession.contentOriginX ?? moveSession.extractedOriginX,
           contentOriginY: moveSession.contentOriginY ?? moveSession.extractedOriginY,
           contentWidth: moveSession.contentWidth ?? moveSession.extractedWidth,
@@ -1605,7 +1621,7 @@ export function useEditorController(options: UseEditorOptions) {
           quarterTurns: moveSession.quarterTurns ?? 0,
         })
         afterLayer = stampBufferIntoLayerWorld(
-          moveSession.clearedLayer,
+          base,
           placement.scaledBuffer,
           placement.dstWidth,
           placement.dstHeight,
@@ -1613,11 +1629,11 @@ export function useEditorController(options: UseEditorOptions) {
           placement.originY
         )
         afterWorld = placement.nextWorldSelection
-        historyLabel = `Transform Selected Pixels (${placement.dstWidth}x${placement.dstHeight})`
+        if (!moveSession.paste) historyLabel = `Transform Selected Pixels (${placement.dstWidth}x${placement.dstHeight})`
       } else {
         afterLayer = stampBufferIntoLayerWorld(
-          moveSession.clearedLayer,
-          moveSession.extractedBuffer,
+          base,
+          pasteColors?.remappedData ?? moveSession.extractedBuffer,
           moveSession.extractedWidth,
           moveSession.extractedHeight,
           moveSession.extractedOriginX + moveSession.dx,
@@ -1637,12 +1653,16 @@ export function useEditorController(options: UseEditorOptions) {
       commitUpdatedLayer(target, afterLayer, historyLabel, {
         before: moveSession.initialMask,
         after: afterCanvasMask,
-        beforeWorld: moveSession.initialWorldSelection,
+        beforeWorld: moveSession.paste ? effectiveWorldSelection : moveSession.initialWorldSelection,
         afterWorld,
-      })
+      }, pasteColors && pasteColors.nextPalette.colors.length !== palette.colors.length
+        ? { beforePalette: palette, afterPalette: pasteColors.nextPalette }
+        : undefined)
     }
   }, [
     moveSession,
+    pasteColors,
+    effectiveWorldSelection,
     hasActiveMoveContentTransform,
     project,
     layers,
@@ -1682,9 +1702,11 @@ export function useEditorController(options: UseEditorOptions) {
         moveSession.clearedLayer &&
         moveSession.extractedBuffer
       ) {
+        const base = moveSession.paste ? layers.find((l) => l.id === moveSession.layerId) : moveSession.clearedLayer
+        if (!base) return null
         if (hasActiveMoveContentTransform(moveSession) && moveSession.contentBuffer) {
           const placement = computeTransformedSelectionContent({
-            contentBuffer: moveSession.contentBuffer,
+            contentBuffer: pasteColors?.remappedData ?? moveSession.contentBuffer,
             contentOriginX:
               moveSession.contentOriginX ?? moveSession.extractedOriginX,
             contentOriginY:
@@ -1703,7 +1725,7 @@ export function useEditorController(options: UseEditorOptions) {
             quarterTurns: moveSession.quarterTurns ?? 0,
           })
           const stampedScaled = stampBufferIntoLayerWorld(
-            moveSession.clearedLayer,
+            base,
             placement.scaledBuffer,
             placement.dstWidth,
             placement.dstHeight,
@@ -1716,8 +1738,8 @@ export function useEditorController(options: UseEditorOptions) {
           }
         }
         const stamped = stampBufferIntoLayerWorld(
-          moveSession.clearedLayer,
-          moveSession.extractedBuffer,
+          base,
+          pasteColors?.remappedData ?? moveSession.extractedBuffer,
           moveSession.extractedWidth,
           moveSession.extractedHeight,
           moveSession.extractedOriginX + moveSession.dx,
@@ -1939,6 +1961,7 @@ export function useEditorController(options: UseEditorOptions) {
     isPlaying,
     moveSession,
     hasActiveMoveContentTransform,
+    pasteColors,
     popoverPreviewScalePct,
     effectiveWorldSelection,
     layers,
@@ -1975,13 +1998,14 @@ export function useEditorController(options: UseEditorOptions) {
       })
     }
     return compositeLayers(layers, project.width, project.height, {
-      palette,
+      palette: pasteColors?.nextPalette ?? palette,
       previewLayerOverride,
     })
-  }, [project, layers, moveSession, palette, previewLayerOverride])
+  }, [project, layers, moveSession, palette, previewLayerOverride, pasteColors])
 
   const selectTool = useCallback(
     (nextTool: ToolId) => {
+      if (moveSession?.confirmExplicitly) return
       if (moveSession) {
         commitActiveMove()
       }
@@ -2129,7 +2153,7 @@ export function useEditorController(options: UseEditorOptions) {
         setIsPlaying(false)
       }
       if (moveSession) {
-        commitActiveMove()
+        if (!moveSession.confirmExplicitly || !targetPoint) commitActiveMove()
         return
       }
       if (floatingShape) {
@@ -2674,125 +2698,53 @@ export function useEditorController(options: UseEditorOptions) {
   ])
 
   const pasteClipboardPixels = useCallback((): boolean => {
-    if (!project || !activeLayer || !activeLayerCanvasView || !clipboard) return false
-    const beforeMask = cloneSelectionMask(selectionMask)
-    const beforeWorld = cloneWorldSelectionMask(effectiveWorldSelection)
+    if (!project || !activeLayer || activeLayerIsGroup || activeLayerEffectivelyLocked ||
+        !clipboard || moveSession || !clipboard.data.some((index) => index !== TRANSPARENT_INDEX)) return false
 
-    const remapped = remapClipboardToTargetPalette(
-      clipboard.data,
-      clipboard.sourceColorMap,
-      palette
-    )
-    const paletteChanged =
-      remapped.nextPalette.colors.length !== palette.colors.length ||
-      remapped.nextPalette.colors.some((c, i) => c !== palette.colors[i])
-
-    const intersectsCanvas =
-      clipboard.offsetX < project.width &&
-      clipboard.offsetX + clipboard.width > 0 &&
-      clipboard.offsetY < project.height &&
-      clipboard.offsetY + clipboard.height > 0
-    const targetOffsetX = intersectsCanvas
-      ? clipboard.offsetX
-      : Math.max(0, Math.min(project.width - clipboard.width, clipboard.offsetX))
-    const targetOffsetY = intersectsCanvas
-      ? clipboard.offsetY
-      : Math.max(0, Math.min(project.height - clipboard.height, clipboard.offsetY))
-
-    const afterLayer = stampBufferIntoLayerWorld(
-      activeLayer,
-      remapped.remappedData,
-      clipboard.width,
-      clipboard.height,
-      targetOffsetX,
-      targetOffsetY
-    )
-    const pastedMask = new Uint8Array(clipboard.width * clipboard.height)
-    let anyNonTransparent = false
-    for (let i = 0; i < clipboard.width * clipboard.height; i++) {
-      if (remapped.remappedData[i] !== TRANSPARENT_INDEX) {
-        pastedMask[i] = 1
-        anyNonTransparent = true
-      }
-    }
-    const afterWorld: WorldSelectionMask | null = anyNonTransparent
-      ? {
-          originX: targetOffsetX,
-          originY: targetOffsetY,
-          width: clipboard.width,
-          height: clipboard.height,
-          mask: pastedMask,
-        }
-      : {
-          originX: targetOffsetX,
-          originY: targetOffsetY,
-          width: clipboard.width,
-          height: clipboard.height,
-          mask: new Uint8Array(clipboard.width * clipboard.height).fill(1),
-        }
-    const afterCanvasMask = projectWorldSelectionToCanvasMask(
-      afterWorld,
-      project.width,
-      project.height
-    )
-    commitUpdatedLayer(
-      activeLayer,
-      afterLayer,
-      'Paste',
-      {
-        before: beforeMask,
-        after: afterCanvasMask,
-        beforeWorld,
-        afterWorld,
-      },
-      paletteChanged
-        ? { beforePalette: palette, afterPalette: remapped.nextPalette }
-        : undefined
-    )
+    const { width, height, data, offsetX, offsetY } = clipboard
+    const intersectsCanvas = offsetX < project.width && offsetX + width > 0 &&
+      offsetY < project.height && offsetY + height > 0
+    const x = intersectsCanvas ? offsetX : Math.max(0, Math.min(project.width - width, offsetX))
+    const y = intersectsCanvas ? offsetY : Math.max(0, Math.min(project.height - height, offsetY))
+    setIsPlaying(false)
+    setStepPhase({ kind: 'idle' })
+    setFloatingShape(null)
+    setPopoverPreviewScalePct(100)
+    setMoveSession({
+      mode: 'selection',
+      confirmExplicitly: true,
+      paste: { clipboard, frameId: timelineRef.current.activeFrameId },
+      layerId: activeLayer.id,
+      layerIds: [activeLayer.id],
+      initialLayerOffsets: {},
+      initialLayerOffsetX: activeLayer.offsetX,
+      initialLayerOffsetY: activeLayer.offsetY,
+      dx: 0,
+      dy: 0,
+      hasDrawnPixels: true,
+      contentBuffer: data,
+      contentWidth: width,
+      contentHeight: height,
+      contentOriginX: x,
+      contentOriginY: y,
+      aspectLock: true,
+      initialMask: cloneSelectionMask(selectionMask),
+      initialWorldSelection: { originX: x, originY: y, width, height, mask: data.map((i) => i === TRANSPARENT_INDEX ? 0 : 1) },
+      clearedLayer: activeLayer,
+      extractedBuffer: data,
+      extractedWidth: width,
+      extractedHeight: height,
+      extractedOriginX: x,
+      extractedOriginY: y,
+    })
+    playUiTick('step', soundEnabled)
     return true
-  }, [
-    project,
-    activeLayer,
-    activeLayerCanvasView,
-    clipboard,
-    palette,
-    selectionMask,
-    effectiveWorldSelection,
-    commitUpdatedLayer,
-  ])
+  }, [project, activeLayer, activeLayerIsGroup, activeLayerEffectivelyLocked, clipboard, moveSession, selectionMask, soundEnabled])
 
-  const flipSelectedPixels = useCallback(
-    (direction: 'horizontal' | 'vertical') => {
-      if (!project || !activeLayer || !effectiveWorldSelection) {
-        return
-      }
-      const beforeMask = cloneSelectionMask(selectionMask)
-      const beforeWorld = cloneWorldSelectionMask(effectiveWorldSelection)
-      const { nextLayer, nextWorldSelection } = flipWorldSelectionOnLayer(
-        activeLayer,
-        effectiveWorldSelection,
-        direction
-      )
-      const afterMask = projectWorldSelectionToCanvasMask(
-        nextWorldSelection,
-        project.width,
-        project.height
-      )
-      commitUpdatedLayer(activeLayer, nextLayer, 'Flip Selection', {
-        before: beforeMask,
-        after: afterMask,
-        beforeWorld,
-        afterWorld: nextWorldSelection,
-      })
-    },
-    [
-      project,
-      activeLayer,
-      selectionMask,
-      effectiveWorldSelection,
-      commitUpdatedLayer,
-    ]
-  )
+  const flipSelectedPixels = useCallback((direction: 'horizontal' | 'vertical') => {
+    if (moveSession) flipActiveSelectionTransform(direction)
+    else startSelectionMove({ flip: direction })
+  }, [moveSession, flipActiveSelectionTransform, startSelectionMove])
 
   const scaleSelectedPixels = useCallback(
     (scaleFactor: number): boolean => {
@@ -5958,9 +5910,9 @@ export function useEditorController(options: UseEditorOptions) {
   )
 
   const togglePlay = useCallback(() => {
-    if (timelineRef.current.frames.length <= 1) return
+    if (timelineRef.current.frames.length <= 1 || moveSession?.confirmExplicitly) return
     setIsPlaying((prev) => !prev)
-  }, [])
+  }, [moveSession])
 
   const stopPlay = useCallback(() => {
     setIsPlaying(false)

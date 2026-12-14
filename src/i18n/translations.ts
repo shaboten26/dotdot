@@ -81,6 +81,7 @@ export const TRANSLATIONS = {
     toolOptions: 'ツール設定',
     tapAgainHint: '選択中ツールを再タップで設定開閉',
     eyedropperDoubleTapLabel: '二回タップで起動',
+    eyedropperRightClickLabel: '右クリックで色を取得',
     eyedropperDoubleTapDesc: 'キャンバス上で素早く2回タップすると、現在カーソルが指している画素の色を取得して元のツールへ戻ります',
 
     // Tool Options
@@ -1071,6 +1072,7 @@ export const TRANSLATIONS = {
     toolOptions: 'Options',
     tapAgainHint: 'Tap active tool again for options',
     eyedropperDoubleTapLabel: 'Double-tap to Pick Color',
+    eyedropperRightClickLabel: 'Right-click to pick color',
     eyedropperDoubleTapDesc: 'Quickly double-tap the same pixel cell to pick its color and return to your previous tool',
 
     size: 'Size',
@@ -2041,6 +2043,7 @@ export const TRANSLATIONS = {
     toolOptions: '도구 설정',
     tapAgainHint: '선택된 도구를 다시 탭하면 설정 열기/닫기',
     eyedropperDoubleTapLabel: '두 번 탭하여 실행',
+    eyedropperRightClickLabel: '마우스 오른쪽 버튼으로 색상 추출',
     eyedropperDoubleTapDesc: '같은 도트 칸을 빠르게 두 번 탭하면 색상을 추출하고 이전 도구로 돌아갑니다',
 
     size: '크기',

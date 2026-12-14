@@ -173,6 +173,49 @@ describe('UX Improvements (Sections 4-1, 4-2, 4-3, 4-4, 4-7)', () => {
     expect(onUpdateLayer).toHaveBeenCalledWith('l1', { name: '空と雲' })
   })
 
+  it('samples only stationary right mouse clicks when enabled; left clicks draw immediately', () => {
+    const onBeginDrawAt = vi.fn()
+    const onRightClickEyedropper = vi.fn()
+    const onDoubleTapEyedropper = vi.fn()
+    const viewport = (enabled: boolean) => (
+      <AppProvider>
+        <InteractiveViewport
+          projectId="mouse-picker" width={16} height={16}
+          compositedBuffer={null} tool="pen" toolSettings={BASE_TOOL_SETTINGS}
+          cursor={{ x: 0, y: 0 }} stepPhase={{ kind: 'idle' }}
+          floatingShape={null} moveSession={null} hasSelection={false} selectionMask={null}
+          showGrid={false} checkerboardDark={false} activeHexColor="#000000"
+          isTransparentColor={false} eyedropperDoubleTap eyedropperRightClick={enabled}
+          fitTrigger={0} onMoveCursor={vi.fn()} onBeginDrawAt={onBeginDrawAt}
+          onEndDraw={vi.fn()} onAbortStroke={vi.fn()}
+          onDoubleTapEyedropper={onDoubleTapEyedropper} onRightClickEyedropper={onRightClickEyedropper}
+          onMoveFloatingShape={vi.fn()} onUpdateMoveOffset={vi.fn()}
+        />
+      </AppProvider>
+    )
+    const { rerender } = render(viewport(true))
+    const vp = screen.getByTestId('canvas-viewport')
+    const event = { pointerId: 1, pointerType: 'mouse', clientX: 181, clientY: 181 }
+    const click = (button: number) => {
+      fireEvent.pointerDown(vp, { ...event, button })
+      fireEvent.pointerUp(vp, { ...event, button })
+    }
+    click(2)
+    expect(onRightClickEyedropper).toHaveBeenCalledWith({ x: 8, y: 8 })
+    expect(onBeginDrawAt).not.toHaveBeenCalled()
+    click(0)
+    click(0)
+    expect(onBeginDrawAt).toHaveBeenCalledTimes(2)
+    expect(onDoubleTapEyedropper).not.toHaveBeenCalled()
+    fireEvent.pointerDown(vp, { ...event, button: 2 })
+    fireEvent.pointerMove(vp, { ...event, clientX: 200, buttons: 2 })
+    fireEvent.pointerUp(vp, { ...event, clientX: 200, button: 2 })
+    expect(onRightClickEyedropper).toHaveBeenCalledTimes(1)
+    rerender(viewport(false))
+    click(2)
+    expect(onRightClickEyedropper).toHaveBeenCalledTimes(1)
+  })
+
   it('4-2: smartphone touch tap NEVER moves cursor; only sliding past deadzone moves cursor smoothly', () => {
     const onMoveCursor = vi.fn()
     const onBeginDrawAt = vi.fn()

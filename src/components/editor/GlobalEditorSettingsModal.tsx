@@ -19,6 +19,7 @@ import { PixelCheckbox } from '../common/PixelCheckbox'
 import { PixelSlider } from '../common/PixelSlider'
 
 interface GlobalEditorSettingsModalProps {
+  showTouchEyedropper?: boolean
   open: boolean
   onClose: () => void
   previewFlipX?: boolean
@@ -46,6 +47,7 @@ interface GlobalEditorSettingsModalProps {
  * Custom cursor / mouse cursor design replacement has been intentionally removed.
  */
 export function GlobalEditorSettingsModal({
+  showTouchEyedropper = true,
   open,
   onClose,
   previewFlipX = false,
@@ -513,7 +515,7 @@ export function GlobalEditorSettingsModal({
               </section>
 
               {/* 4. Shared Double-Tap Eyedropper Setting */}
-              <section className="pixel-card p-3 space-y-1.5">
+              {showTouchEyedropper && <section className="pixel-card p-3 space-y-1.5">
                 <div className="text-xs font-bold text-[var(--text-primary)]">
                   {t('inputSectionTitle')}
                 </div>
@@ -528,7 +530,7 @@ export function GlobalEditorSettingsModal({
                 <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                   {t('eyedropperDoubleTapDesc')}
                 </p>
-              </section>
+              </section>}
 
               {/* 5. PC Workspace Panel Placement (Layers & Live Preview) + Keyboard Shortcuts */}
               <section
