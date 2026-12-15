@@ -5,6 +5,7 @@ import type { Point } from '../types'
  */
 export function bresenhamLinePoints(x0: number, y0: number, x1: number, y1: number): Point[] {
   const points: Point[] = []
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return points
   let cx = Math.round(x0)
   let cy = Math.round(y0)
   const tx = Math.round(x1)
@@ -54,6 +55,44 @@ export function expandStrokePoints(rawSamples: readonly Point[]): Point[] {
   return expanded
 }
 
+function isLCorner(prev: Point, curr: Point, next: Point): boolean {
+  return Math.abs(prev.x - curr.x) + Math.abs(prev.y - curr.y) === 1 &&
+    Math.abs(curr.x - next.x) + Math.abs(curr.y - next.y) === 1 &&
+    Math.abs(next.x - prev.x) === 1 && Math.abs(next.y - prev.y) === 1
+}
+
+/** Emit stable brush centers as input arrives; only one unsettled center needs a preview. */
+export function createStrokePath(start: Point, pixelPerfect: boolean, emit: (p: Point) => void) {
+  let lastInput = start
+  let lastEmitted = start
+  let pending: Point | null = null
+  emit(start)
+  const finalize = (p: Point) => {
+    emit(p)
+    lastEmitted = p
+  }
+  return {
+    append(point: Point) {
+      const segment = bresenhamLinePoints(lastInput.x, lastInput.y, point.x, point.y)
+      if (segment.length === 0) return
+      lastInput = segment[segment.length - 1]!
+      for (let i = 1; i < segment.length; i++) {
+        const next = segment[i]!
+        if (!pixelPerfect) finalize(next)
+        else if (!pending) pending = next
+        else if (isLCorner(lastEmitted, pending, next)) {
+          finalize(next)
+          pending = null
+        } else {
+          finalize(pending)
+          pending = next
+        }
+      }
+    },
+    getPending: () => pending,
+  }
+}
+
 /**
  * Independent Pixel-Perfect stroke filter (L-corner removal algorithm).
  *
@@ -75,18 +114,7 @@ export function filterPixelPerfectPoints(rawSamples: readonly Point[]): Point[] 
       const curr = path[c]
       const next = path[c + 1]
 
-      const step1Cardinal =
-        (prev.x === curr.x && Math.abs(prev.y - curr.y) === 1) ||
-        (prev.y === curr.y && Math.abs(prev.x - curr.x) === 1)
-
-      const step2Cardinal =
-        (curr.x === next.x && Math.abs(curr.y - next.y) === 1) ||
-        (curr.y === next.y && Math.abs(curr.x - next.x) === 1)
-
-      const diagJump =
-        Math.abs(next.x - prev.x) === 1 && Math.abs(next.y - prev.y) === 1
-
-      if (step1Cardinal && step2Cardinal && diagJump) {
+      if (isLCorner(prev, curr, next)) {
         // Skip curr, emit next directly, and advance past next so we don't over-prune
         result.push(next)
         c += 2

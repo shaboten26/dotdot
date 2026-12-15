@@ -222,6 +222,19 @@ export function TimelinePanel({
     [activeSharedCells]
   )
 
+  const selectedCellKeySet = useMemo(() => new Set(selectedCellKeys), [selectedCellKeys])
+  const activeLinkedSpan = useMemo(() => {
+    if (!activeCelId || activeSharedCells.length <= 1) return null
+    let first = -1
+    let last = -1
+    timeline.frames.forEach((frame, index) => {
+      if (!activeSharedCellKeySet.has(makeCellKey(activeLayerId, frame.id))) return
+      if (first === -1) first = index
+      last = index
+    })
+    return first < last ? { first, last } : null
+  }, [activeCelId, activeSharedCells.length, activeSharedCellKeySet, timeline.frames, activeLayerId])
+
   const activeSharedFramesSummary = useMemo(() => {
     if (activeSharedCells.length <= 1) return null
     const frameIndexById = new Map<string, number>()
@@ -832,35 +845,14 @@ export function TimelinePanel({
 
                     const isCurFrame = f.id === activeFrame.id
                     const isActiveCell = isCurLayer && isCurFrame
-                    const isMultiSelected = selectedCellKeys.includes(ck)
+                    const isMultiSelected = selectedCellKeySet.has(ck)
                     const isSharedSiblingWithActive =
                       !isActiveCell &&
                       activeSharedCells.length > 1 &&
                       activeSharedCellKeySet.has(ck)
 
-                    // Check if active link group spans across this cell on the same layer (for non-adjacent visual connector line)
-                    let activeSpanBridge = false
-                    if (
-                      isCurLayer &&
-                      activeCelId &&
-                      activeSharedCells.length > 1
-                    ) {
-                      const sameLayerIndices: number[] = []
-                      timeline.frames.forEach((fr, idx) => {
-                        const r = timeline.cels[makeCellKey(layer.id, fr.id)]
-                        if (r?.kind === 'cel' && r.celId === activeCelId) {
-                          sameLayerIndices.push(idx)
-                        }
-                      })
-                      if (sameLayerIndices.length >= 2) {
-                        const minIdx = sameLayerIndices[0]!
-                        const maxIdx =
-                          sameLayerIndices[sameLayerIndices.length - 1]!
-                        if (fIdx > minIdx && fIdx < maxIdx) {
-                          activeSpanBridge = true
-                        }
-                      }
-                    }
+                    const activeSpanBridge = isCurLayer && activeLinkedSpan !== null &&
+                      fIdx > activeLinkedSpan.first && fIdx < activeLinkedSpan.last
 
                     return (
                       <td

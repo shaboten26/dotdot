@@ -25,6 +25,7 @@ interface DrawButtonProps {
   tutorialHighlight?: boolean
   onBeginDraw: () => void
   onEndDraw: () => void
+  onAbortDraw?: () => void
   onCancelStep: () => void
   onCommitShape: () => void
   onCommitMove: () => void
@@ -50,6 +51,7 @@ export function DrawButton({
   tutorialHighlight = false,
   onBeginDraw,
   onEndDraw,
+  onAbortDraw,
   onCancelStep,
   onCommitShape,
   onCommitMove,
@@ -60,6 +62,7 @@ export function DrawButton({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault()
+    if (heldPointerIdRef.current !== null) return
     if (typeof e.currentTarget.setPointerCapture === 'function') {
       try {
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -84,6 +87,12 @@ export function DrawButton({
       heldPointerIdRef.current = null
       onEndDraw()
     }
+  }
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (heldPointerIdRef.current !== e.pointerId) return
+    heldPointerIdRef.current = null
+    onAbortDraw?.()
   }
 
   let primaryLabel = t('draw')
@@ -131,7 +140,8 @@ export function DrawButton({
         whileTap={reducedMotion ? undefined : { y: 2 }}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onLostPointerCapture={handlePointerCancel}
         data-holding={isContinuousDrawing ? 'true' : 'false'}
         style={{
           touchAction: 'none',

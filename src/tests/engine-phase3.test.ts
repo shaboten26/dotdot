@@ -373,3 +373,17 @@ it('samples original indexed paint under overlay, including clipping, groups, an
   expect(sampleUnblendedPixelIndex([base, { ...effect, clipping: false }], 2, 1, 0, 0)).toBe(GREEN_IDX)
   expect(sampleUnblendedPixelIndex([{ ...base, visible: false }, effect], 2, 1, 1, 0)).toBe(TRANSPARENT_INDEX)
 })
+
+
+it('records a full 512×512 fill in compact, ordered undo arrays', () => {
+  const size = 512 * 512
+  const original = new Uint8Array(size).fill(TRANSPARENT_INDEX)
+  const painted = new Uint8Array(size).fill(RED_IDX)
+  const patch = createPixelPatch('large-fill', original, painted)!
+  expect(patch.indices.length).toBe(size)
+  expect(patch.indices[0]).toBe(0)
+  expect(patch.indices[size - 1]).toBe(size - 1)
+  expect(patch.before).toEqual(original)
+  expect(patch.after).toEqual(painted)
+  expect(createPixelPatch('no-change', painted, painted)).toBeNull()
+})

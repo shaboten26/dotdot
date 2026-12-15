@@ -661,13 +661,18 @@ export function reorderTimelineFrames(
   timeline: TimelineState,
   orderedFrameIds: readonly string[]
 ): TimelineState {
+  if (orderedFrameIds.length !== timeline.frames.length) return timeline
   const map = new Map(timeline.frames.map((f) => [f.id, f]))
   const nextFrames: FrameMeta[] = []
+  let changed = false
   for (const id of orderedFrameIds) {
-    const f = map.get(id)
-    if (f) nextFrames.push(f)
+    const frame = map.get(id)
+    if (!frame) return timeline
+    map.delete(id)
+    if (frame !== timeline.frames[nextFrames.length]) changed = true
+    nextFrames.push(frame)
   }
-  if (nextFrames.length !== timeline.frames.length) return timeline
+  if (!changed) return timeline
   return { ...timeline, frames: nextFrames }
 }
 

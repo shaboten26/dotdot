@@ -126,26 +126,25 @@ export function createPixelPatch(
   }
 
   const pixelCount = beforeBuf.length
-  const changedIndices: number[] = []
-
+  let changedCount = 0
   for (let p = 0; p < pixelCount; p++) {
-    if (beforeBuf[p] !== afterBuf[p]) {
-      changedIndices.push(p)
-    }
+    if (beforeBuf[p] !== afterBuf[p]) changedCount++
   }
+  if (changedCount === 0) return null
 
-  if (changedIndices.length === 0) return null
-
-  const n = changedIndices.length
-  const indices = new Uint32Array(n)
-  const before = new Uint8Array(n)
-  const after = new Uint8Array(n)
-
-  for (let i = 0; i < n; i++) {
-    const p = changedIndices[i]!
+  // Count first so large fills never allocate an intermediate JS number array.
+  const indices = new Uint32Array(changedCount)
+  const before = new Uint8Array(changedCount)
+  const after = new Uint8Array(changedCount)
+  let i = 0
+  for (let p = 0; p < pixelCount; p++) {
+    const oldPixel = beforeBuf[p]!
+    const newPixel = afterBuf[p]!
+    if (oldPixel === newPixel) continue
     indices[i] = p
-    before[i] = beforeBuf[p]!
-    after[i] = afterBuf[p]!
+    before[i] = oldPixel
+    after[i] = newPixel
+    i++
   }
 
   return { layerId, indices, before, after }

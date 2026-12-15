@@ -10,8 +10,8 @@ describe('v3.1.0 UX, Palette 1-Step Undo Coalescing, Toolbar Layout & Interactiv
     window.history.pushState({}, '', '/')
   })
 
-  it('1. Grayscale badge wording is updated to "白黒表示" and APP_VERSION is unified at 3.2.7', () => {
-    expect(APP_VERSION).toBe('3.2.7')
+  it('1. Grayscale badge wording is updated to "白黒表示" and APP_VERSION is unified at 3.2.8', () => {
+    expect(APP_VERSION).toBe('3.2.8')
     expect(translate('ja', 'grayscalePreviewActiveBadge')).toBe('白黒表示')
     expect(translate('ko', 'grayscalePreviewActiveBadge')).toBe('흑백 표시')
   })

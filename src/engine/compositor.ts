@@ -142,6 +142,9 @@ function resolveLayerIndexedCanvasBuffer(
   if (override && override.layerId === layer.id) {
     return override.data
   }
+  // Compositing only reads this data; canvas-aligned layers need no defensive copy.
+  if (layer.offsetX === 0 && layer.offsetY === 0 && layer.dataWidth === width &&
+      layer.dataHeight === height && layer.data.length === width * height) return layer.data
   return extractLayerCanvasView(layer, width, height)
 }
 

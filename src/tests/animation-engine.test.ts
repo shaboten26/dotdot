@@ -150,6 +150,9 @@ describe('Unified 1-Frame Still & N-Frame Animation Engine + Load Estimator', ()
     ).toBe('empty')
 
     // Reorder & delete frames safely (never deletes last remaining frame)
+    expect(reorderTimelineFrames(timeline, timeline.frames.map((frame) => frame.id))).toBe(timeline)
+    expect(reorderTimelineFrames(timeline, [f3Id, f3Id, f2Id])).toBe(timeline)
+    expect(reorderTimelineFrames(timeline, [f3Id, 'missing', f2Id])).toBe(timeline)
     timeline = reorderTimelineFrames(timeline, [f3Id, 'f1', f2Id])
     expect(timeline.frames.map((f) => f.id)).toEqual([f3Id, 'f1', f2Id])
     timeline = deleteFrameFromTimeline(timeline, f3Id)!

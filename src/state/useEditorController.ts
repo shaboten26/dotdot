@@ -56,8 +56,8 @@ import {
   stampBufferIntoLayerWorld,
   writeLayerCanvasView,
 } from '../engine/pixelBuffer'
-import { shouldDrawWithDither, stampPoints } from '../engine/brush'
-import { expandStrokePoints, filterPixelPerfectPoints } from '../engine/pixelPerfect'
+import { shouldDrawWithDither, stampBrushAt, stampPoints } from '../engine/brush'
+import { createStrokePath } from '../engine/pixelPerfect'
 import { applyFloodFill, applyGradientFloodFill } from '../engine/floodFill'
 import {
   computeShapeBounds,
@@ -490,9 +490,9 @@ export function useEditorController(options: UseEditorOptions) {
     active: boolean
     tool: 'pen' | 'eraser'
     layerId: string
-    baseCanvasView: Uint8Array
-    rawPoints: Point[]
-    latestPreview: Uint8Array
+    path: ReturnType<typeof createStrokePath>
+    makePreview: () => Uint8Array
+    previewFrame: number | null
   } | null>(null)
 
   const [liveStrokeBuffer, setLiveStrokeBuffer] = useState<{
@@ -511,6 +511,9 @@ export function useEditorController(options: UseEditorOptions) {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      const frame = strokeRef.current?.previewFrame
+      if (frame != null) window.cancelAnimationFrame(frame)
+      strokeRef.current = null
       commitPaletteSessionUnmountRef.current?.()
       if (saveTimerRef.current !== null) {
         clearTimeout(saveTimerRef.current)
@@ -599,7 +602,10 @@ export function useEditorController(options: UseEditorOptions) {
       setSeamlessWrapMode(defaultSeamlessWrapMode)
       setSelectionMask(null)
       setWorldSelection(null)
+      const frame = strokeRef.current?.previewFrame
+      if (frame != null) window.cancelAnimationFrame(frame)
       strokeRef.current = null
+      setIsContinuousDrawing(false)
       setLiveStrokeBuffer(null)
       paletteEditSessionRef.current = null
 
@@ -735,10 +741,11 @@ export function useEditorController(options: UseEditorOptions) {
         selectedColorIndex: nextSelectedColorIdx,
       }
       const layersSnapshot = [...nextLayers]
-      const historySnapshot = historyRef.current.serialize()
+      const historyManager = historyRef.current
 
       const revision = ++saveRevisionRef.current
       const writeSnapshot = async () => {
+        if (revision !== saveRevisionRef.current) return
         try {
           const res = await saveProjectFull(
             {
@@ -746,7 +753,7 @@ export function useEditorController(options: UseEditorOptions) {
               requireExisting: true,
               layers: layersSnapshot,
               timeline: tlToSave,
-              history: historySnapshot,
+              history: historyManager.serialize(),
             },
             db
           )
@@ -2031,43 +2038,6 @@ export function useEditorController(options: UseEditorOptions) {
     }
   }, [floatingShape, moveSession])
 
-  const recomputeContinuousStroke = useCallback(
-    (
-      rawPoints: readonly Point[],
-      baseCanvasView: Uint8Array,
-      mode: 'pen' | 'eraser'
-    ) => {
-      if (!project) return baseCanvasView
-      const nextBuf = new Uint8Array(baseCanvasView)
-      const pts =
-        mode === 'pen' && toolSettings.pixelPerfect
-          ? filterPixelPerfectPoints(rawPoints)
-          : expandStrokePoints(rawPoints)
-
-      stampPoints(nextBuf, pts, {
-        width: project.width,
-        height: project.height,
-        size: mode === 'pen' ? toolSettings.penSize : toolSettings.eraserSize,
-        shape: mode === 'pen' ? toolSettings.penShape : toolSettings.eraserShape,
-        colorIndex: activePixelIndex,
-        dither: mode === 'pen' ? toolSettings.penDither : 1,
-        erase: mode === 'eraser',
-        selectionMask: effectiveSelectionMask,
-        symmetry: symmetryMode,
-        seamlessWrap: seamlessWrapMode,
-      })
-      return nextBuf
-    },
-    [
-      project,
-      toolSettings,
-      activePixelIndex,
-      effectiveSelectionMask,
-      symmetryMode,
-      seamlessWrapMode,
-    ]
-  )
-
   const moveCursorTo = useCallback(
     (pt: Point, allowOutOfBounds = false) => {
       if (!project) return
@@ -2101,20 +2071,18 @@ export function useEditorController(options: UseEditorOptions) {
         const strokePt = seamlessActive
           ? normalizeWorldPoint(pt)
           : clampCanvasPoint(pt, project.width, project.height)
-        const last = st.rawPoints[st.rawPoints.length - 1]
-        if (!last || last.x !== strokePt.x || last.y !== strokePt.y) {
-          st.rawPoints.push(strokePt)
-          const updated = recomputeContinuousStroke(
-            st.rawPoints,
-            st.baseCanvasView,
-            st.tool
-          )
-          st.latestPreview = updated
-          setLiveStrokeBuffer({ layerId: st.layerId, data: updated })
+        st.path.append(strokePt)
+        if (st.previewFrame === null) {
+          st.previewFrame = window.requestAnimationFrame(() => {
+            st.previewFrame = null
+            if (strokeRef.current === st) {
+              setLiveStrokeBuffer({ layerId: st.layerId, data: st.makePreview() })
+            }
+          })
         }
       }
     },
-    [project, seamlessWrapMode, tool, recomputeContinuousStroke]
+    [project, seamlessWrapMode, tool]
   )
 
   /** Select stored palette paint without registering a composited color. */
@@ -2220,18 +2188,29 @@ export function useEditorController(options: UseEditorOptions) {
         if (!activeLayerEffectivelyVisible) return
         const startStrokePt =
           seamlessWrapMode !== 'none' ? pt : clampCanvasPoint(pt, w, h)
-        const baseCopy = new Uint8Array(activeLayerCanvasView)
-        const initialPreview = recomputeContinuousStroke([startStrokePt], baseCopy, tool)
-        strokeRef.current = {
-          active: true,
-          tool,
-          layerId: activeLayer.id,
-          baseCanvasView: baseCopy,
-          rawPoints: [startStrokePt],
-          latestPreview: initialPreview,
+        const stable = new Uint8Array(activeLayerCanvasView)
+        const stampOptions = {
+          width: w, height: h,
+          size: tool === 'pen' ? toolSettings.penSize : toolSettings.eraserSize,
+          shape: tool === 'pen' ? toolSettings.penShape : toolSettings.eraserShape,
+          colorIndex: activePixelIndex,
+          dither: tool === 'pen' ? toolSettings.penDither : 1 as const,
+          erase: tool === 'eraser',
+          selectionMask: effectiveSelectionMask,
+          symmetry: symmetryMode,
+          seamlessWrap: seamlessWrapMode,
         }
+        const path = createStrokePath(startStrokePt, tool === 'pen' && toolSettings.pixelPerfect,
+          (p) => stampBrushAt(stable, p.x, p.y, stampOptions))
+        const makePreview = () => {
+          const image = new Uint8Array(stable)
+          const pending = path.getPending()
+          if (pending) stampBrushAt(image, pending.x, pending.y, stampOptions)
+          return image
+        }
+        strokeRef.current = { active: true, tool, layerId: activeLayer.id, path, makePreview, previewFrame: null }
         setIsContinuousDrawing(true)
-        setLiveStrokeBuffer({ layerId: activeLayer.id, data: initialPreview })
+        setLiveStrokeBuffer({ layerId: activeLayer.id, data: makePreview() })
         playUiTick('draw', soundEnabled)
         return
       }
@@ -2527,7 +2506,6 @@ export function useEditorController(options: UseEditorOptions) {
       toolSettings,
       stepPhase,
       cursor,
-      recomputeContinuousStroke,
       soundEnabled,
       pickColorAtCanvasPoint,
       activePixelIndex,
@@ -2544,6 +2522,7 @@ export function useEditorController(options: UseEditorOptions) {
   const endDrawAction = useCallback(() => {
     const st = strokeRef.current
     if (!st || !st.active) return
+    if (st.previewFrame !== null) window.cancelAnimationFrame(st.previewFrame)
     st.active = false
     strokeRef.current = null
     setIsContinuousDrawing(false)
@@ -2551,7 +2530,7 @@ export function useEditorController(options: UseEditorOptions) {
 
     commitLayerCanvasViewChange(
       st.layerId,
-      st.latestPreview,
+      st.makePreview(),
       st.tool === 'pen' ? 'Pen' : 'Eraser'
     )
   }, [commitLayerCanvasViewChange])
@@ -2559,6 +2538,7 @@ export function useEditorController(options: UseEditorOptions) {
   const abortStrokePreview = useCallback(() => {
     const st = strokeRef.current
     if (st) {
+      if (st.previewFrame !== null) window.cancelAnimationFrame(st.previewFrame)
       st.active = false
       strokeRef.current = null
     }

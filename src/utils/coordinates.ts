@@ -9,6 +9,15 @@ export interface ViewportTransform {
   panY: number
 }
 
+/** Bound backing-store memory independently of CSS size and artwork resolution. */
+export function viewportBackingSize(width: number, height: number, requestedDpr: number) {
+  const pixelBudget = 2_097_152
+  const maxEdge = 4096
+  const dpr = Math.min(Math.max(1, requestedDpr || 1), 3,
+    Math.sqrt(pixelBudget / (width * height)), maxEdge / Math.max(width, height))
+  return { dpr, width: Math.max(1, Math.floor(width * dpr)), height: Math.max(1, Math.floor(height * dpr)) }
+}
+
 export const MIN_ZOOM_SCALE = 1
 export const MAX_ZOOM_SCALE = 64
 

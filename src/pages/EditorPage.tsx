@@ -1771,6 +1771,7 @@ export function EditorPage() {
               tutorialHighlight={tutorialStep === 'editor-draw'}
               onBeginDraw={() => editor.beginDrawAction()}
               onEndDraw={editor.endDrawAction}
+              onAbortDraw={editor.abortStrokePreview}
               onCancelStep={editor.cancelMultiStep}
               onCommitShape={editor.commitFloatingShape}
               onCommitMove={editor.commitActiveMove}

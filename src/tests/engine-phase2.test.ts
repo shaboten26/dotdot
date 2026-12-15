@@ -15,7 +15,7 @@ import {
   translateBuffer,
 } from '../engine/pixelBuffer'
 import { stampBrushAt, stampPoints } from '../engine/brush'
-import { expandStrokePoints, filterPixelPerfectPoints } from '../engine/pixelPerfect'
+import { bresenhamLinePoints, createStrokePath, expandStrokePoints, filterPixelPerfectPoints } from '../engine/pixelPerfect'
 import { applyFloodFill, applyGradientFloodFill } from '../engine/floodFill'
 import {
   computeShapeBounds,
@@ -383,4 +383,22 @@ describe('Line, Cubic Bezier & Shapes', () => {
     })
     expect(getPixel(ptsBuf, 4, 4, 0, 0)).toEqual(RED)
   })
+})
+
+
+it('streams exactly the same brush centers as batch filtering, including L-corners and gaps', () => {
+  const path = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 1, y: 2 }, { x: 3, y: 2 }]
+  for (let i = 0; i < 150; i++) path.push({ x: (i * 7) % 13, y: (i * 11) % 9 })
+  for (const perfect of [false, true]) {
+    const emitted: typeof path = []
+    const stream = createStrokePath(path[0]!, perfect, (point) => emitted.push(point))
+    for (let i = 1; i < path.length; i++) {
+      stream.append(path[i]!)
+      const pending = stream.getPending()
+      expect(pending ? [...emitted, pending] : emitted).toEqual(
+        (perfect ? filterPixelPerfectPoints : expandStrokePoints)(path.slice(0, i + 1))
+      )
+    }
+  }
+  expect(bresenhamLinePoints(0, 0, NaN, 1)).toEqual([])
 })

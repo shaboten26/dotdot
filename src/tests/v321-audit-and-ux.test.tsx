@@ -1,3 +1,4 @@
+import { viewportBackingSize } from '../utils/coordinates'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { strToU8, zipSync } from 'fflate'
@@ -108,6 +109,36 @@ describe('v3.2.1 UX 5 Improvements & 7-Point Technical Audit Suite', () => {
     expect(parsed.warnings).toContainEqual({ code: 'layer-limit-truncated', detail: '101 → 100' })
   })
 
+  it('bounds large Retina viewport backing stores without changing smaller DPRs', () => {
+    expect(viewportBackingSize(360, 360, 2)).toEqual({ dpr: 2, width: 720, height: 720 })
+    for (const [w, h] of [[1366, 1024], [1024, 1366], [7680, 2160]] as const) {
+      const surface = viewportBackingSize(w, h, 3)
+      expect(surface.width * surface.height).toBeLessThanOrEqual(2_097_152)
+      expect(Math.max(surface.width, surface.height)).toBeLessThanOrEqual(4096)
+    }
+  })
+
+  it('commits the most recent pen input before its scheduled preview and discards interrupted strokes', async () => {
+    const { project } = await database.createNewProject({ name: 'Stroke', width: 16, height: 16, palette: { name: 'Test', colors: ['#000000'] } }, db)
+    const { result, unmount } = renderHook(() => useEditorController({ projectId: project.id, historyLimit: 10, soundEnabled: false }))
+    await waitFor(() => expect(result.current.layers).toHaveLength(1))
+    act(() => {
+      result.current.beginDrawAction({ x: 1, y: 1 })
+      result.current.moveCursorTo({ x: 8, y: 1 })
+      result.current.endDrawAction()
+    })
+    expect(result.current.layers[0]!.data[16 + 8]).not.toBe(255)
+    act(() => {
+      result.current.beginDrawAction({ x: 1, y: 2 })
+      result.current.moveCursorTo({ x: 8, y: 2 })
+      result.current.abortStrokePreview()
+      result.current.endDrawAction()
+    })
+    expect(result.current.layers[0]!.data[32 + 8]).toBe(255)
+    await act(async () => { await result.current.flushPendingSave() })
+    unmount()
+  })
+
   it('waits for an autosave that has already started before exporting', async () => {
     const { project } = await database.createNewProject({
       name: 'Autosave', width: 1, height: 1,
@@ -168,7 +199,7 @@ describe('v3.2.1 UX 5 Improvements & 7-Point Technical Audit Suite', () => {
   })
 
   it('UX-1 & UX-2 & UX-5: Drag-into/out-of Layer Groups, "追加" text removal on Layer/Frame buttons, and <PixelSlider /> Animation Tag range', async () => {
-    expect(APP_VERSION).toBe('3.2.7')
+    expect(APP_VERSION).toBe('3.2.8')
     expect(translate('ja', 'addLayer')).toBe('レイヤー')
     expect(translate('ja', 'frameAddShort')).toBe('フレーム')
 

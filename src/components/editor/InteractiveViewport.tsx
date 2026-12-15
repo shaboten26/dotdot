@@ -27,6 +27,7 @@ import {
   resizeViewportPreservingZoom,
   screenToCanvasPixel,
   zoomAroundPoint,
+  viewportBackingSize,
   type ViewportTransform,
 } from '../../utils/coordinates'
 import {
@@ -381,7 +382,23 @@ export function InteractiveViewport({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const onionCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const prevOnionCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const nextOnionCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const uploadedImagesRef = useRef(new WeakMap<HTMLCanvasElement, {
+    buffer: Uint8ClampedArray
+    effect: boolean | number
+    image: ImageData
+  }>())
+
+  useEffect(() => {
+    const display = displayCanvasRef.current
+    return () => {
+      for (const surface of [display, offscreenCanvasRef.current, prevOnionCanvasRef.current, nextOnionCanvasRef.current]) {
+        if (surface) { surface.width = 1; surface.height = 1 }
+      }
+      uploadedImagesRef.current = new WeakMap()
+    }
+  }, [])
 
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({
     w: 360,
@@ -613,9 +630,8 @@ export function InteractiveViewport({
     const canvas = displayCanvasRef.current
     if (!canvas || viewportSize.w <= 0 || viewportSize.h <= 0) return
 
-    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 3))
-    const devViewportW = Math.max(1, Math.round(viewportSize.w * dpr))
-    const devViewportH = Math.max(1, Math.round(viewportSize.h * dpr))
+    const { dpr, width: devViewportW, height: devViewportH } =
+      viewportBackingSize(viewportSize.w, viewportSize.h, window.devicePixelRatio)
 
     if (canvas.width !== devViewportW || canvas.height !== devViewportH) {
       canvas.width = devViewportW
@@ -722,58 +738,67 @@ export function InteractiveViewport({
     drawCanvasLockedCheckerboard(devLeft, devTop, cLight, cDark)
 
     // 1b. Optional Onion Skin Underlays (Prev frame tinted warm rose, Next frame tinted cool teal) when not playing
+    const uploadImage = (
+      surface: HTMLCanvasElement,
+      buffer: Uint8ClampedArray,
+      effect: boolean | number,
+      tint?: [number, number, number]
+    ): boolean => {
+      let cached = uploadedImagesRef.current.get(surface)
+      if (surface.width !== width || surface.height !== height) {
+        surface.width = width
+        surface.height = height
+        cached = undefined
+      }
+      if (cached?.buffer === buffer && cached.effect === effect) return true
+      const context = surface.getContext('2d')
+      if (!context) return false
+      const image = cached?.image ?? new ImageData(width, height)
+      if (tint && typeof effect === 'number') {
+        for (let i = 0; i < buffer.length; i += 4) {
+          image.data[i] = Math.round(buffer[i]! * 0.45 + tint[0] * 0.55)
+          image.data[i + 1] = Math.round(buffer[i + 1]! * 0.45 + tint[1] * 0.55)
+          image.data[i + 2] = Math.round(buffer[i + 2]! * 0.45 + tint[2] * 0.55)
+          image.data[i + 3] = Math.round(buffer[i + 3]! * effect)
+        }
+      } else {
+        image.data.set(effect ? toGrayscaleRgbaBuffer(buffer) : buffer)
+      }
+      context.putImageData(image, 0, 0)
+      uploadedImagesRef.current.set(surface, { buffer, effect, image })
+      return true
+    }
     const drawOnionBuffer = (
+      ref: React.RefObject<HTMLCanvasElement | null>,
       buf: Uint8ClampedArray | null,
       tint: [number, number, number],
       alpha: number
     ) => {
-      if (isPlaying || !buf || buf.length !== width * height * 4) return
-      if (!onionCanvasRef.current) {
-        onionCanvasRef.current = document.createElement('canvas')
+      if (isPlaying || !buf || buf.length !== width * height * 4) {
+        if (ref.current) {
+          uploadedImagesRef.current.delete(ref.current)
+          ref.current.width = 1
+          ref.current.height = 1
+          ref.current = null
+        }
+        return
       }
-      const oc = onionCanvasRef.current
-      if (oc.width !== width || oc.height !== height) {
-        oc.width = width
-        oc.height = height
-      }
-      const octx = oc.getContext('2d')
-      if (!octx) return
-      const tinted = new Uint8ClampedArray(buf.length)
-      for (let i = 0; i < buf.length; i += 4) {
-        const a = buf[i + 3]!
-        if (a === 0) continue
-        tinted[i] = Math.round(buf[i]! * 0.45 + tint[0] * 0.55)
-        tinted[i + 1] = Math.round(buf[i + 1]! * 0.45 + tint[1] * 0.55)
-        tinted[i + 2] = Math.round(buf[i + 2]! * 0.45 + tint[2] * 0.55)
-        tinted[i + 3] = Math.round(a * alpha)
-      }
-      octx.putImageData(new ImageData(tinted, width, height), 0, 0)
-      drawMirroredCanvasImage(oc)
+      const surface = ref.current ??= document.createElement('canvas')
+      if (uploadImage(surface, buf, alpha, tint)) drawMirroredCanvasImage(surface)
     }
     const baseOnionAlpha = Math.max(0.05, Math.min(0.85, onionOpacity / 100))
-    drawOnionBuffer(onionPrevBuffer, [216, 108, 130], baseOnionAlpha)
-    drawOnionBuffer(onionNextBuffer, [87, 175, 162], baseOnionAlpha * 0.9)
+    drawOnionBuffer(prevOnionCanvasRef, onionPrevBuffer, [216, 108, 130], baseOnionAlpha)
+    drawOnionBuffer(nextOnionCanvasRef, onionNextBuffer, [87, 175, 162], baseOnionAlpha * 0.9)
 
+    let artworkReady = false
     if (compositedBuffer && compositedBuffer.length === width * height * 4) {
       if (!offscreenCanvasRef.current) {
         const created = document.createElement('canvas')
         created.dataset.role = 'viewport-composited-offscreen'
         offscreenCanvasRef.current = created
       }
-      const off = offscreenCanvasRef.current
-      if (off.width !== width || off.height !== height) {
-        off.width = width
-        off.height = height
-      }
-      const offCtx = off.getContext('2d')
-      if (offCtx) {
-        const displayRgba: Uint8ClampedArray<ArrayBuffer> = grayscalePreview
-          ? toGrayscaleRgbaBuffer(compositedBuffer)
-          : new Uint8ClampedArray(compositedBuffer)
-        const imgData = new ImageData(displayRgba, width, height)
-        offCtx.putImageData(imgData, 0, 0)
-        drawMirroredCanvasImage(off)
-      }
+      artworkReady = uploadImage(offscreenCanvasRef.current, compositedBuffer, grayscalePreview)
+      if (artworkReady) drawMirroredCanvasImage(offscreenCanvasRef.current)
     }
 
     // 2. Adaptive Interior Pixel Grid (`1..width-1`, `1..height-1`)
@@ -817,8 +842,7 @@ export function InteractiveViewport({
     if (
       tileRadius > 0 &&
       offscreenCanvasRef.current &&
-      compositedBuffer &&
-      compositedBuffer.length === width * height * 4
+      artworkReady
     ) {
       const off = offscreenCanvasRef.current
       for (let ty = -tileRadius; ty <= tileRadius; ty++) {
@@ -2058,6 +2082,9 @@ export function InteractiveViewport({
       onPointerMove={handlePointerMove}
       onPointerUp={(e) => handlePointerUpOrCancel(e, false)}
       onPointerCancel={(e) => handlePointerUpOrCancel(e, true)}
+      onLostPointerCapture={(e) => {
+        if (e.target === e.currentTarget && activePointersRef.current.has(e.pointerId)) handlePointerUpOrCancel(e, true)
+      }}
       onWheel={handleWheel}
       onContextMenu={(e) => e.preventDefault()}
       style={{ touchAction: 'none' }}
